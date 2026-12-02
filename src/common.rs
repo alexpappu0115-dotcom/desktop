@@ -1177,6 +1177,10 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    // desktop never offers the stock RustDesk client.
+    if is_custom_client() {
+        bail!("software update check is disabled");
+    }
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();
@@ -3267,8 +3271,8 @@ mod tests {
     #[test]
     fn test_is_public_matches_rustdesk_root_domain() {
         assert!(is_public("rustdesk.com/"));
-        assert!(is_public("rustdesk.com:21117"));
-        assert!(is_public("api.rustdesk.com:21117"));
+        assert!(is_public("rustdesk.com:50485"));
+        assert!(is_public("api.rustdesk.com:50485"));
         assert!(!is_public("hello-rustdesk.com"));
         assert!(!is_public("api.rustdesk.com.evil.test"));
         assert!(!is_public("https://rustdesk.com@evil.test"));

@@ -498,6 +498,8 @@ def init_global_vars(dist_dir, app_name, args):
 
 
 def update_license_file(app_name):
+    # desktop keeps the upstream AGPL-3.0 license and copyright notices.
+    return
     if app_name == "RustDesk":
         return
     license_file = Path(sys.argv[0]).parent.joinpath("Package/License.rtf")

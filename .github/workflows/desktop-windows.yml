@@ -1,0 +1,16 @@
+name: desktop Windows x64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/flutter-build.yml
+    with:
+      upload-artifact: true
+      upload-tag: desktop-1.5.3
+      publish-update-metadata: false

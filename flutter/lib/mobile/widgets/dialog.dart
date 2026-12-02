@@ -82,6 +82,11 @@ void showServerSettingsWithValue(
   RxString relayServerMsg = ''.obs;
   RxString apiServerMsg = ''.obs;
 
+  final idFixed = isOptionFixed('custom-rendezvous-server');
+  final relayFixed = isOptionFixed('relay-server');
+  final apiFixed = isOptionFixed('api-server');
+  final keyFixed = isOptionFixed('key');
+  final serverLocked = idFixed && relayFixed && apiFixed && keyFixed;
   final controllers = [idCtrl, relayCtrl, apiCtrl, keyCtrl];
   final errMsgs = [
     idServerMsg,
@@ -110,7 +115,9 @@ void showServerSettingsWithValue(
 
     Widget buildField(
         String label, TextEditingController controller, String errorMsg,
-        {String? Function(String?)? validator, bool autofocus = false}) {
+        {String? Function(String?)? validator,
+        bool autofocus = false,
+        bool readOnly = false}) {
       if (isDesktop || isWeb) {
         return Row(
           children: [
@@ -129,6 +136,7 @@ void showServerSettingsWithValue(
                 showLabelText: false,
                 validator: validator,
                 autofocus: autofocus,
+                readOnly: readOnly,
               ).workaroundFreezeLinuxMint(),
             ),
           ],
@@ -140,6 +148,7 @@ void showServerSettingsWithValue(
         controller: controller,
         errorMsg: errorMsg,
         validator: validator,
+        readOnly: readOnly,
       ).workaroundFreezeLinuxMint();
     }
 
@@ -147,7 +156,8 @@ void showServerSettingsWithValue(
       title: Row(
         children: [
           Expanded(child: Text(translate('ID/Relay Server'))),
-          ...ServerConfigImportExportWidgets(controllers, errMsgs),
+          if (!serverLocked)
+            ...ServerConfigImportExportWidgets(controllers, errMsgs),
         ],
       ),
       content: ConstrainedBox(
@@ -157,17 +167,19 @@ void showServerSettingsWithValue(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   buildField(translate('ID Server'), idCtrl, idServerMsg.value,
-                      autofocus: true),
+                      autofocus: !idFixed, readOnly: idFixed),
                   SizedBox(height: 8),
                   if (!isIOS && !isWeb) ...[
                     buildField(translate('Relay Server'), relayCtrl,
-                        relayServerMsg.value),
+                        relayServerMsg.value,
+                        readOnly: relayFixed),
                     SizedBox(height: 8),
                   ],
                   buildField(
                     translate('API Server'),
                     apiCtrl,
                     apiServerMsg.value,
+                    readOnly: apiFixed,
                     validator: (v) {
                       if (v != null && v.isNotEmpty) {
                         if (!(v.startsWith('http://') ||
@@ -190,7 +202,7 @@ void showServerSettingsWithValue(
                     ),
                   ),
                   SizedBox(height: 8),
-                  buildField('Key', keyCtrl, ''),
+                  buildField('Key', keyCtrl, '', readOnly: keyFixed),
                   if (isInProgress)
                     Padding(
                       padding: EdgeInsets.only(top: 8),
@@ -205,8 +217,12 @@ void showServerSettingsWithValue(
           close();
         }, isOutline: true),
         dialogButton(
-          'OK',
+          serverLocked ? 'Close' : 'OK',
           onPressed: () async {
+            if (serverLocked) {
+              close();
+              return;
+            }
             if (await submit()) {
               close();
               showToast(translate('Successful'));
@@ -228,10 +244,13 @@ TextFormField serverSettingsTextFormField({
   String? Function(String?)? validator,
   bool autofocus = false,
   bool showLabelText = true,
+  bool readOnly = false,
   EdgeInsetsGeometry? contentPadding,
 }) {
   return TextFormField(
     controller: controller,
+    readOnly: readOnly,
+    enableInteractiveSelection: true,
     decoration: InputDecoration(
       labelText: showLabelText ? label : null,
       errorText: errorMsg.isEmpty ? null : errorMsg,

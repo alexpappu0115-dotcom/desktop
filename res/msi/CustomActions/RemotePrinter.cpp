@@ -19,10 +19,9 @@ namespace RemotePrinter
 {
 #define HRESULT_ERR_ELEMENT_NOT_FOUND 0x80070490
 
-    // The driver files and the driver name ship with the app under their stock names
-    // and stay fixed for every custom client. Only the printer and its port carry the
-    // app name, and that arrives at runtime so one dll serves every custom client.
-    LPCWCH RD_DRIVER_INF_PATH = L"drivers\\RustDeskPrinterDriver\\RustDeskPrinterDriver.inf";
+    // Printer driver files are not bundled. The lookup path matches the runtime
+    // installer and does not use the upstream package name.
+    LPCWCH RD_DRIVER_INF_PATH = L"drivers\\desktopPrinterDriver\\desktopPrinterDriver.inf";
     LPCWCH RD_PRINTER_DRIVER_NAME = L"desktop v4 Printer Driver";
     LPCWCH RD_DEFAULT_APP_NAME = L"desktop";
     LPCWCH XCV_MONITOR_LOCAL_PORT = L",XcvMonitor Local Port";

@@ -46,9 +46,23 @@ jobs:
           git clone https://github.com/rustdesk-org/RustDeskTempTopMostWindow RustDeskTempTopMostWindow
 
       - name: Build the project
+        shell: pwsh
         run: |
-          cd RustDeskTempTopMostWindow && git checkout ecd8d6a139eee76845ea66423fb739af450fda90
-          python -c "from pathlib import Path; p=Path('WindowInjection/dllmain.cpp'); t=p.read_text(encoding='utf-8'); old='const TCHAR* WindowTitle = _T(\"RustDeskPrivacyWindow\");'; new='const TCHAR* WindowTitle = _T(\"desktop\");'; assert old in t, 'privacy window title not found'; p.write_text(t.replace(old, new, 1), encoding='utf-8')"
+          Set-Location RustDeskTempTopMostWindow
+          git checkout ecd8d6a139eee76845ea66423fb739af450fda90
+          @'
+          from pathlib import Path
+          p = Path("WindowInjection/dllmain.cpp")
+          t = p.read_text(encoding="utf-8")
+          old = 'const TCHAR* WindowTitle = _T("RustDeskPrivacyWindow");'
+          new = 'const TCHAR* WindowTitle = _T("desktop");'
+          if old not in t:
+              raise SystemExit("privacy window title not found")
+          p.write_text(t.replace(old, new, 1), encoding="utf-8")
+          print("privacy window title set to desktop")
+          '@ | Set-Content -Encoding utf8NoBOM patch_title.py
+          python patch_title.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           msbuild ${{ env.project_path }} -p:Configuration=${{ inputs.configuration }} -p:Platform=${{ inputs.platform }} /p:TargetVersion=${{ inputs.target_version }}
 
       - name: Archive build artifacts

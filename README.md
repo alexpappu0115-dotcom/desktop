@@ -1,11 +1,11 @@
 # desktop
 
-Windows x64 client for a self-hosted server. Fork of RustDesk 1.5.3, license AGPL-3.0. See [DESKTOP.md](DESKTOP.md). The UI keeps **Powered by RustDesk**. This is not a stock RustDesk build and it does not check for RustDesk updates.
+Windows x64 client for a self-hosted server. Fork of RustDesk 1.5.3, license AGPL-3.0. See [DESKTOP.md](DESKTOP.md). This is not a stock RustDesk build and it does not check for RustDesk updates.
 
 ---
 
 <p align="center">
-  <img src="res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
+  <img src="res/logo-header.svg" alt="desktop"><br>
   <a href="#raw-steps-to-build">Build</a> •
   <a href="#how-to-build-with-docker">Docker</a> •
   <a href="#file-structure">Structure</a> •

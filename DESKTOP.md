@@ -2,7 +2,7 @@
 
 Windows x64 client for a self-hosted RustDesk server.
 
-This tree is a fork of [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk) tag **1.5.3** (`95cca3f`). License remains **AGPL-3.0**. Upstream copyright notices stay. The UI keeps **Powered by RustDesk**.
+This tree is a fork of [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk) tag **1.5.3** (`95cca3f`). License remains **AGPL-3.0** ([LICENCE](LICENCE)). Upstream copyright headers stay in source. The client UI does not show “Powered by RustDesk”.
 
 `libs/hbb_common` is vendored in this repo (it was a submodule) so the server block can live in `libs/hbb_common/src/config.rs`.
 
@@ -12,13 +12,13 @@ This tree is a fork of [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk)
 
 | | |
 |---|---|
-| ID (TCP and UDP) | `192.168.1.123:52155` |
-| Relay | `192.168.1.123:50485` |
+| ID (TCP and UDP) | `desktop.alexfromfl.com:52155` |
+| Relay | `desktop.alexfromfl.com:50485` |
 | NAT test | `52154` (ID port minus 1) |
 | API | `http://192.168.1.123:8080` |
 | Key | `PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=` |
 
-ID, Relay, API, and Key are overwrite settings. The client shows them and will not save a change. A public hostname later is a rebuild of that one block. Do not change the ports unless the server changes too.
+ID, Relay, API, and Key are overwrite settings. The client shows them and will not save a change. Do not change the ports unless the server changes too.
 
 The stock ports 21115, 21116, and 21117 are not used. One Cargo.lock checksum contains those digits inside a hash; it is not a port.
 
@@ -34,9 +34,9 @@ Windows x64 only, unsigned:
 
 SmartScreen will warn until the files are signed. Do not publish these as a RustDesk update.
 
-`brand/desktop-icon-1024.png` is required. The workflow runs `res/apply_desktop_icon.py` before compile and exits if that file is missing, so a RustDesk icon cannot ship. The PNG, ICO, and logo SVG files committed here are a blank plate only, until that file is applied. They are not the product icon.
+`brand/desktop-icon-1024.png` is the product icon. The workflow runs `res/apply_desktop_icon.py` before compile and exits if that file is missing. That script writes the exe icon, the tray icon, the in-app logo, and `res/icon.ico`, which the portable packer and the MSI (ARP and shortcuts) both use.
 
-`librustdesk.dll` keeps that filename. Flutter loads it by that name. It is not the product name.
+The shipped core library is `libdesktop.dll`. Cargo still builds `librustdesk.dll`; the Windows bundle renames it. Flutter and `desktop.exe` load `libdesktop.dll`.
 
 ## Upkeep when upstream releases
 

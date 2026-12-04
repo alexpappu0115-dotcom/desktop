@@ -196,6 +196,12 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check pillow
           python res/apply_desktop_icon.py
+          # brand/desktop-icon-1024.png is required. The script writes:
+          #   res/icon.ico and res/tray-icon.ico
+          #   flutter/windows/runner/resources/app_icon.ico  (desktop.exe)
+          #   flutter/assets icon and logos
+          # The portable packer and the MSI both take res/icon.ico
+          # (preprocess.py copies it to Resources\icon.ico for ARP and shortcuts).
 
       - name: Install LLVM and Clang
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
@@ -330,6 +336,18 @@ jobs:
           # --hwcodec is shared by all Windows targets; per-target extras (e.g. --vram) come from the matrix
           python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec ${{ matrix.job.build-args }}
           mv ./flutter/build/windows/${{ matrix.job.flutter-arch }}/runner/Release ./rustdesk
+          if (Test-Path ./rustdesk/librustdesk.dll) { throw "refusing to ship librustdesk.dll" }
+          if (-not (Test-Path ./rustdesk/libdesktop.dll)) { throw "libdesktop.dll was not installed next to desktop.exe" }
+          if (-not (Test-Path ./rustdesk/desktop.exe)) { throw "desktop.exe missing" }
+          $vi = (Get-Item ./rustdesk/desktop.exe).VersionInfo
+          if ($vi.ProductName -cne "desktop") { throw "ProductName is $($vi.ProductName)" }
+          if ($vi.FileDescription -cne "desktop") { throw "FileDescription is $($vi.FileDescription)" }
+          if ($vi.OriginalFilename -cne "desktop.exe") { throw "OriginalFilename is $($vi.OriginalFilename)" }
+          $branded = @(Get-ChildItem ./rustdesk -Recurse -Force | Where-Object { $_.Name -match 'RustDesk|CortenDesk|librustdesk' })
+          if ($branded.Count -gt 0) {
+            $branded | ForEach-Object { Write-Host $_.FullName }
+            throw "branded file name in the app folder"
+          }
 
           # Download usbmmidd_v2.zip and extract it to ./rustdesk
           Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
@@ -338,32 +356,8 @@ jobs:
           Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
           mv -Force .\usbmmidd_v2 ./rustdesk
 
-          # Download printer driver files and extract them to ./rustdesk
-          try {
-            Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/rustdesk_printer_driver_v4-1.4.zip -OutFile rustdesk_printer_driver_v4-1.4.zip
-            Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/printer_driver_adapter.zip -OutFile printer_driver_adapter.zip
-            Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/sha256sums -OutFile sha256sums
-
-            # Check and move the files
-            $checksum_driver = (Select-String -Path .\sha256sums -Pattern '^([a-fA-F0-9]{64}) \*rustdesk_printer_driver_v4-1.4\.zip$').Matches.Groups[1].Value
-            $downloadsum_driver = Get-FileHash -Path rustdesk_printer_driver_v4-1.4.zip -Algorithm SHA256
-            $checksum_adapter = (Select-String -Path .\sha256sums -Pattern '^([a-fA-F0-9]{64}) \*printer_driver_adapter\.zip$').Matches.Groups[1].Value
-            $downloadsum_adapter = Get-FileHash -Path printer_driver_adapter.zip -Algorithm SHA256
-            if ($checksum_driver -eq $downloadsum_driver.Hash -and $checksum_adapter -eq $downloadsum_adapter.Hash) {
-                Write-Output "rustdesk_printer_driver_v4-1.4, checksums match, extract the file."
-                Expand-Archive rustdesk_printer_driver_v4-1.4.zip -DestinationPath .
-                mkdir ./rustdesk/drivers
-                mv -Force .\rustdesk_printer_driver_v4-1.4 ./rustdesk/drivers/RustDeskPrinterDriver
-                Expand-Archive printer_driver_adapter.zip -DestinationPath .
-                mv -Force .\printer_driver_adapter.dll ./rustdesk
-            } elseif ($checksum_driver -ne $downloadsum_driver.Hash) {
-                Write-Output "rustdesk_printer_driver_v4-1.4, checksums do not match, ignore the file."
-            } else {
-                Write-Output "printer_driver_adapter.dll, checksums do not match, ignore the file."
-            }
-          } catch {
-              Write-Host "Ingore the printer driver error."
-          }
+          # Upstream printer driver is named RustDesk and would show in Windows. Do not bundle it.
+          Write-Host "Skipping RustDesk printer driver"
 
       - name: Run the Rust tests
         # x86_64 only: the tests are the same code on arm64, and that runner is the slow one.

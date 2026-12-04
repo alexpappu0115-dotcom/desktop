@@ -38,7 +38,7 @@ class SettingsPage extends StatefulWidget implements PageShape {
   State<SettingsPage> createState() => _SettingsState();
 }
 
-const url = 'https://rustdesk.com/';
+const url = 'https://github.com/alexpappu0115-dotcom/desktop';
 
 enum KeepScreenOn {
   never,
@@ -1066,7 +1066,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                 title: Text(translate("Version: ") + version),
                 value: Padding(
                   padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text('rustdesk.com',
+                  child: Text('github.com/alexpappu0115-dotcom/desktop',
                       style: TextStyle(
                         decoration: TextDecoration.underline,
                       )),
@@ -1099,7 +1099,8 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
             SettingsTile(
               title: Text(translate("Privacy Statement")),
               onPressed: (context) =>
-                  launchUrlString('https://rustdesk.com/privacy.html'),
+                  launchUrlString(
+                      'https://github.com/alexpappu0115-dotcom/desktop/blob/desktop/LICENCE'),
               leading: Icon(Icons.privacy_tip),
             )
           ],
@@ -1208,20 +1209,11 @@ void showAbout(OverlayDialogManager dialogManager) {
   dialogManager.show((setState, close, context) {
     return CustomAlertDialog(
       title: Text('About ${bind.mainGetAppNameSync()}'),
-      content: Wrap(direction: Axis.vertical, spacing: 12, children: [
-        Text('Version: $version'),
-        InkWell(
-            onTap: () async {
-              const url = 'https://rustdesk.com/';
-              await launchUrl(Uri.parse(url));
-            },
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('rustdesk.com',
-                  style: TextStyle(
-                    decoration: TextDecoration.underline,
-                  )),
-            )),
+      content: const Wrap(direction: Axis.vertical, spacing: 12, children: [
+        Text(
+            'desktop · AGPL-3.0 · Source: github.com/alexpappu0115-dotcom/desktop'),
+        Text(
+            'Copyright © 2026 Purslane Tech Pte. Ltd. All rights reserved.'),
       ]),
       actions: [],
     );

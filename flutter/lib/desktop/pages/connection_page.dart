@@ -41,7 +41,7 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
   double? get height => bind.isIncomingOnly() ? null : em * 3;
 
   void onUsePublicServerGuide() {
-    const url = "https://rustdesk.com/pricing";
+    const url = "https://github.com/alexpappu0115-dotcom/desktop";
     canLaunchUrlString(url).then((can) {
       if (can) {
         launchUrlString(url);

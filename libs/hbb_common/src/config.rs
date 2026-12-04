@@ -42,17 +42,15 @@ use crate::{
 
 // =============================================================================
 // DESKTOP_SERVER — the only host / port / key edit.
-// Home LAN until the router forwards these ports. A public host is a rebuild
-// of this block only. Keep the ports.
 //   ID (TCP+UDP) : DESKTOP_ID_HOST:DESKTOP_ID_PORT
 //   Relay        : DESKTOP_RELAY_HOST:DESKTOP_RELAY_PORT
 //   NAT test     : DESKTOP_ID_PORT - 1   (see increase_port on the ID server)
 //   API          : DESKTOP_API
 //   Key          : DESKTOP_RS_PUB_KEY
 // =============================================================================
-pub const DESKTOP_ID_HOST: &str = "192.168.1.123";
+pub const DESKTOP_ID_HOST: &str = "desktop.alexfromfl.com";
 pub const DESKTOP_ID_PORT: i32 = 52155;
-pub const DESKTOP_RELAY_HOST: &str = "192.168.1.123";
+pub const DESKTOP_RELAY_HOST: &str = "desktop.alexfromfl.com";
 pub const DESKTOP_RELAY_PORT: i32 = 50485;
 pub const DESKTOP_API: &str = "http://192.168.1.123:8080";
 pub const DESKTOP_RS_PUB_KEY: &str = "PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=";

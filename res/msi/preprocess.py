@@ -25,18 +25,6 @@ g_arpsystemcomponent = {
         "t": "string",
         "v": "!(loc.AR_Comment)",
     },
-    "Contact": {
-        "msi": "ARPCONTACT",
-        "v": "https://github.com/rustdesk/rustdesk",
-    },
-    "HelpLink": {
-        "msi": "ARPHELPLINK",
-        "v": "https://github.com/rustdesk/rustdesk/issues/",
-    },
-    "ReadMe": {
-        "msi": "ARPREADME",
-        "v": "https://github.com/rustdesk/rustdesk",
-    },
 }
 
 def default_revision_version():
@@ -93,7 +81,7 @@ def make_parser():
         "-m",
         "--manufacturer",
         type=str,
-        default="Purslane Tech Pte. Ltd.",
+        default="desktop",
         help="The app manufacturer.",
     )
     return parser

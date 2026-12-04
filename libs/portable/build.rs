@@ -4,6 +4,12 @@ fn main() {
         use std::io::Write;
         let mut res = winres::WindowsResource::new();
         res.set_icon("../../res/icon.ico")
+            .set("ProductName", "desktop")
+            .set("FileDescription", "desktop")
+            .set("OriginalFilename", "desktop.exe")
+            .set("InternalName", "desktop")
+            .set("CompanyName", "desktop")
+            .set("LegalCopyright", "desktop")
             .set_language(winapi::um::winnt::MAKELANGID(
                 winapi::um::winnt::LANG_ENGLISH,
                 winapi::um::winnt::SUBLANG_ENGLISH_US,

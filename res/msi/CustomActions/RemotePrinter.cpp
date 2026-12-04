@@ -23,8 +23,8 @@ namespace RemotePrinter
     // and stay fixed for every custom client. Only the printer and its port carry the
     // app name, and that arrives at runtime so one dll serves every custom client.
     LPCWCH RD_DRIVER_INF_PATH = L"drivers\\RustDeskPrinterDriver\\RustDeskPrinterDriver.inf";
-    LPCWCH RD_PRINTER_DRIVER_NAME = L"RustDesk v4 Printer Driver";
-    LPCWCH RD_DEFAULT_APP_NAME = L"RustDesk";
+    LPCWCH RD_PRINTER_DRIVER_NAME = L"desktop v4 Printer Driver";
+    LPCWCH RD_DEFAULT_APP_NAME = L"desktop";
     LPCWCH XCV_MONITOR_LOCAL_PORT = L",XcvMonitor Local Port";
 
     static std::wstring printerNameOf(const std::wstring &appName)

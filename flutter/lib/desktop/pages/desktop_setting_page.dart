@@ -2583,12 +2583,6 @@ class _AboutState extends State<_About> {
                 'desktop · AGPL-3.0 · Source: github.com/alexpappu0115-dotcom/desktop',
               ),
             ),
-            const SizedBox(height: 8.0),
-            const SelectionArea(
-              child: Text(
-                'Copyright © 2026 Purslane Tech Pte. Ltd. All rights reserved.',
-              ),
-            ),
           ],
         ).marginOnly(left: _kContentHMargin)
       ]),

@@ -1212,8 +1212,6 @@ void showAbout(OverlayDialogManager dialogManager) {
       content: const Wrap(direction: Axis.vertical, spacing: 12, children: [
         Text(
             'desktop · AGPL-3.0 · Source: github.com/alexpappu0115-dotcom/desktop'),
-        Text(
-            'Copyright © 2026 Purslane Tech Pte. Ltd. All rights reserved.'),
       ]),
       actions: [],
     );

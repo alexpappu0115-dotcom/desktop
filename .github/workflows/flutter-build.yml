@@ -343,6 +343,9 @@ jobs:
           if ($vi.ProductName -cne "desktop") { throw "ProductName is $($vi.ProductName)" }
           if ($vi.FileDescription -cne "desktop") { throw "FileDescription is $($vi.FileDescription)" }
           if ($vi.OriginalFilename -cne "desktop.exe") { throw "OriginalFilename is $($vi.OriginalFilename)" }
+          if ($vi.InternalName -cne "desktop") { throw "InternalName is $($vi.InternalName)" }
+          if ($vi.CompanyName -cne "desktop") { throw "CompanyName is $($vi.CompanyName)" }
+          if ($vi.LegalCopyright -cne "desktop") { throw "LegalCopyright is $($vi.LegalCopyright)" }
           $branded = @(Get-ChildItem ./rustdesk -Recurse -Force | Where-Object { $_.Name -match 'RustDesk|CortenDesk|librustdesk' })
           if ($branded.Count -gt 0) {
             $branded | ForEach-Object { Write-Host $_.FullName }
@@ -478,7 +481,7 @@ jobs:
         if: env.UPLOAD_ARTIFACT == 'true'
         run: |
           pushd ./res/msi
-          python preprocess.py --arp --app-name desktop -d ../../rustdesk
+          python preprocess.py --arp --app-name desktop --manufacturer desktop -d ../../rustdesk
           nuget restore msi.sln
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
@@ -566,6 +569,18 @@ jobs:
           Copy-Item "./SignOutput/rustdesk-$v-$a.exe" "./desktop-out/desktop-$v-$a-install.exe" -Force
           Copy-Item "./SignOutput/rustdesk-$v-$a.exe" "./desktop-out/desktop-$v-$a-portable.exe" -Force
           Copy-Item "./SignOutput/rustdesk-$v-$a.msi" "./desktop-out/desktop-$v-$a.msi" -Force
+          $vi = (Get-Item "./desktop-out/desktop-$v-$a-install.exe").VersionInfo
+          foreach ($pair in @(
+            @('ProductName', 'desktop'),
+            @('FileDescription', 'desktop'),
+            @('OriginalFilename', 'desktop.exe'),
+            @('InternalName', 'desktop'),
+            @('CompanyName', 'desktop'),
+            @('LegalCopyright', 'desktop')
+          )) {
+            $got = $vi.$($pair[0])
+            if ($got -cne $pair[1]) { throw "packer $($pair[0]) is '$got'" }
+          }
           Get-ChildItem ./desktop-out | Format-Table Name,Length
           Get-FileHash ./desktop-out/* -Algorithm SHA256 | Format-List
 

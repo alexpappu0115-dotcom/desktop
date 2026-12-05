@@ -36,19 +36,19 @@ jobs:
     strategy:
         fail-fast: false
     env:
-      build_output_dir: RustDeskTempTopMostWindow/WindowInjection/${{ inputs.platform }}/${{ inputs.configuration }}
+      build_output_dir: privacy-window/WindowInjection/${{ inputs.platform }}/${{ inputs.configuration }}
     steps:
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
 
       - name: Download the source code
         run: |
-          git clone https://github.com/rustdesk-org/RustDeskTempTopMostWindow RustDeskTempTopMostWindow
+          git clone https://github.com/rustdesk-org/RustDeskTempTopMostWindow privacy-window
 
       - name: Build the project
         shell: pwsh
         run: |
-          Set-Location RustDeskTempTopMostWindow
+          Set-Location privacy-window
           git checkout ecd8d6a139eee76845ea66423fb739af450fda90
           @'
           from pathlib import Path

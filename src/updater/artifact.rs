@@ -1,7 +1,6 @@
 use crate::{
-    common::{display_version_from_release_id, release_id_from_update_url},
     hbbs_http::create_http_client_with_url_strict,
-    update_metadata::{UpdateArtifactQuery, UpdateMetadataRequirements, VerifiedUpdateArtifact},
+    update_metadata::{UpdateArtifactQuery, VerifiedUpdateArtifact},
 };
 use hbb_common::{bail, ResultType};
 use std::{
@@ -101,26 +100,14 @@ pub fn verified_update_artifact_for_download_url(
 }
 
 pub(super) fn verified_update_artifact_from_release_page_url(
-    update_url: &str,
-    query: &UpdateArtifactQuery<'_>,
+    _update_url: &str,
+    _query: &UpdateArtifactQuery<'_>,
 ) -> ResultType<VerifiedUpdateArtifact> {
-    let release_id = release_id_from_update_url(update_url)?;
-    let display_version = display_version_from_release_id(&release_id)?;
-    let expected_artifact_url_prefix =
-        format!("https://github.com/rustdesk/rustdesk/releases/download/{release_id}/");
-    let metadata_url = format!("{expected_artifact_url_prefix}rustdesk-update.json");
-    let signature_url = format!("{metadata_url}.sig");
-    let metadata_bytes = fetch_update_sidecar_bytes(&metadata_url)?;
-    let signature_bytes = fetch_update_sidecar_bytes(&signature_url)?;
-    let requirements = UpdateMetadataRequirements {
-        expected_version: display_version.as_str(),
-        expected_release_id: release_id.as_str(),
-        expected_artifact_url_prefix: expected_artifact_url_prefix.as_str(),
-        artifact: *query,
-    };
-    crate::update_metadata::verify_update_metadata(&metadata_bytes, &signature_bytes, requirements)
+    // Do not contact github.com/rustdesk for update metadata or installers.
+    bail!("software update download is disabled");
 }
 
+#[allow(dead_code)]
 fn fetch_update_sidecar_bytes(url: &str) -> ResultType<Vec<u8>> {
     let client = create_http_client_with_url_strict(url)?;
     let mut response = client

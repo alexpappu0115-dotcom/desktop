@@ -1247,7 +1247,7 @@ jobs:
           # Opt-in, and its macOS tests run nowhere else.
           cargo test --locked --release -p clipboard --features unix-file-copy-paste
 
-      - name: create unsigned dmg
+      - name: Check desktop.app names and server values
         if: env.UPLOAD_ARTIFACT == 'true'
         run: |
           set -euo pipefail
@@ -1279,16 +1279,103 @@ jobs:
           python3 -c 'import sys,pathlib; data=b"\n".join(pathlib.Path(p).read_bytes() for p in sys.argv[1:]); needles=[b"desktop.alexfromfl.com", b"52155", b"50485", b"PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=", b"http://192.168.1.123:8080"]; missing=[n.decode() for n in needles if n not in data]; print("missing compiled-in server value: "+", ".join(missing)) if missing else print("compiled-in server values present"); [print(e.decode(), e in data) for e in (b"192.168.1.123", b"api-server", b":8080")] if missing else None; [print(("present: " if p in data else "absent: ")+p.decode()) for p in (b"21115", b"21116", b"21117", b"21118", b"21119", b"52154", b"52155", b"50485")]; sys.exit(1 if missing else 0)' "$dylib" "$APP/Contents/MacOS/desktop" "$APP/Contents/MacOS/service"
           echo "--- RustDesk/CortenDesk strings in desktop and libdesktop (informational) ---"
           { strings -a "$APP/Contents/MacOS/desktop"; strings -a "$dylib"; strings -a "$APP/Contents/MacOS/service"; } | grep -a -E 'RustDesk|CortenDesk' | sort -u | head -n 40 || true
+
+      # build.py copies the service binary into desktop.app after Xcode has signed it, which
+      # breaks the bundle seal ("a sealed resource is missing or invalid" on a real Mac).
+      # This ad hoc re-sign must stay the last step that changes the bundle.
+      - name: Ad hoc re-sign desktop.app
+        if: env.UPLOAD_ARTIFACT == 'true'
+        run: |
+          set -euo pipefail
+          APP="./flutter/build/macos/Build/Products/Release/desktop.app"
+          xattr -cr "$APP"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv "$APP" 2>&1 | grep -E '^(Identifier|Format|Signature|TeamIdentifier|Sealed Resources)' || true
+
+      - name: Build desktop pkg and dmg
+        if: env.UPLOAD_ARTIFACT == 'true'
+        env:
+          VERSION: ${{ env.VERSION }}
+          ARCH: ${{ matrix.job.arch }}
+        run: |
+          set -euo pipefail
+          APP="./flutter/build/macos/Build/Products/Release/desktop.app"
+          case "$ARCH" in
+            aarch64) HOST_ARCH=arm64 ;;
+            x86_64) HOST_ARCH=x86_64 ;;
+            *) echo "unknown arch $ARCH"; exit 1 ;;
+          esac
+          PKG="desktop-${VERSION}-${ARCH}.pkg"
+          work="$RUNNER_TEMP/desktop-pkg"
+          rm -rf "$work"
+          mkdir -p "$work/root/Applications" "$work/root/Library/Application Support/desktop" "$work/out"
+          chmod 755 installers/macos-pkg/scripts/preinstall installers/macos-pkg/scripts/postinstall
+          ditto "$APP" "$work/root/Applications/desktop.app"
+          install -m 755 installers/Install-Desktop-mac.sh "$work/root/Library/Application Support/desktop/Install-Desktop-mac.sh"
+          codesign --verify --deep --strict "$work/root/Applications/desktop.app"
+          pkgbuild --root "$work/root" \
+            --component-plist installers/macos-pkg/component.plist \
+            --identifier com.alexfromfl.desktop.pkg \
+            --version "$VERSION" \
+            --install-location / \
+            --scripts installers/macos-pkg/scripts \
+            --ownership recommended \
+            "$work/out/desktop-component.pkg"
+          sed -e "s/@HOST_ARCH@/$HOST_ARCH/" -e "s/@VERSION@/$VERSION/" installers/macos-pkg/distribution.xml.in > "$work/distribution.xml"
+          productbuild --distribution "$work/distribution.xml" \
+            --resources installers/macos-pkg/resources \
+            --package-path "$work/out" \
+            "$PKG"
+
+          echo "--- check the finished pkg ---"
+          pkgutil --expand-full "$PKG" "$work/expanded"
+          find "$work/expanded" -maxdepth 3 -not -path '*/Payload/*' | sed "s|$work/expanded|pkg|"
+          grep -q '<title>desktop</title>' "$work/expanded/Distribution"
+          test -x "$work/expanded/desktop-component.pkg/Scripts/postinstall"
+          test -x "$work/expanded/desktop-component.pkg/Scripts/preinstall"
+          grep -q 'identifier="com.alexfromfl.desktop.pkg"' "$work/expanded/desktop-component.pkg/PackageInfo"
+          payload_app="$work/expanded/desktop-component.pkg/Payload/Applications/desktop.app"
+          test -x "$payload_app/Contents/MacOS/desktop"
+          test -x "$payload_app/Contents/MacOS/service"
+          test -f "$work/expanded/desktop-component.pkg/Payload/Library/Application Support/desktop/Install-Desktop-mac.sh"
+          codesign --verify --deep --strict --verbose=2 "$payload_app"
+          bad=$(find "$work/expanded" \( -iname '*rustdesk*' -o -iname '*cortendesk*' \) -print)
+          if [ -n "$bad" ]; then
+            echo "branded names in pkg:"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
+          if grep -r -l -i -E 'RustDesk|CortenDesk' "$work/expanded/Distribution" "$work/expanded/Resources" "$work/expanded/desktop-component.pkg/PackageInfo" "$work/expanded/desktop-component.pkg/Scripts" "$payload_app/Contents/Info.plist" "$work/expanded/desktop-component.pkg/Payload/Library"; then
+            echo "pkg text still says RustDesk or CortenDesk"
+            exit 1
+          fi
+          shasum -a 256 "$PKG"
+
+          echo "--- drag-to-Applications disk image (no automatic setup) ---"
           CREATE_DMG="$(command -v create-dmg)"
           CREATE_DMG="$(readlink -f "$CREATE_DMG")"
           sed -i -e 's/MAXIMUM_UNMOUNTING_ATTEMPTS=3/MAXIMUM_UNMOUNTING_ATTEMPTS=7/' "$CREATE_DMG"
-          create-dmg --icon "desktop.app" 200 190 --hide-extension "desktop.app" --window-size 800 400 --app-drop-link 600 185 desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg "$APP"
+          create-dmg --volname "desktop" --icon "desktop.app" 200 190 --hide-extension "desktop.app" --window-size 800 400 --app-drop-link 600 185 "desktop-${VERSION}-${ARCH}.dmg" "$APP"
 
-      - name: Upload unsigned macOS app
+          mkdir -p upload-mac
+          cp "$PKG" upload-mac/
+          cp installers/README-mac.txt upload-mac/
+          (cd upload-mac && shasum -a 256 "$PKG" > SHA256SUMS.txt)
+
+      - name: Upload macOS pkg
         if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: desktop-${{ env.VERSION }}-macos-${{ matrix.job.arch }}
+          path: upload-mac/
+          if-no-files-found: error
+
+      - name: Upload macOS dmg
+        if: env.UPLOAD_ARTIFACT == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-${{ env.VERSION }}-macos-${{ matrix.job.arch }}-dmg
           path: desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg
           if-no-files-found: error
 
@@ -2352,6 +2439,12 @@ jobs:
             exit 1
           fi
           grep -q '^Package: desktop$' /tmp/debcheck/DEBIAN/control
+          test -x /tmp/debcheck/usr/share/desktop/files/desktop-setup.sh
+          grep -q 'desktop-setup.sh --package' /tmp/debcheck/DEBIAN/postinst
+          if grep -i -E 'RustDesk|CortenDesk' /tmp/debcheck/usr/share/desktop/files/desktop-setup.sh; then
+            echo "setup script still says RustDesk or CortenDesk"
+            exit 1
+          fi
           strings -a /tmp/debcheck/usr/share/desktop/lib/libdesktop.so > /tmp/libdesktop.strings
           for needle in desktop.alexfromfl.com 52155 50485 'PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=' 'http://192.168.1.123:8080'; do
             if ! grep -F -q "$needle" /tmp/libdesktop.strings; then
@@ -2374,12 +2467,22 @@ jobs:
             systemd-analyze verify "$unit" || true
           fi
 
+      - name: Stage Linux upload
+        if: env.UPLOAD_ARTIFACT == 'true'
+        run: |
+          set -euo pipefail
+          DEB="desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.deb"
+          mkdir -p upload-linux
+          cp "$DEB" upload-linux/
+          cp installers/README-linux.txt installers/Install-Desktop-linux.sh upload-linux/
+          (cd upload-linux && sha256sum "$DEB" > SHA256SUMS.txt)
+
       - name: Upload deb
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: env.UPLOAD_ARTIFACT == 'true'
         with:
           name: desktop-${{ env.VERSION }}-linux-x64
-          path: desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.deb
+          path: upload-linux/
           if-no-files-found: error
 
       - name: Smoke-test desktop deb
@@ -2388,9 +2491,9 @@ jobs:
           set -euo pipefail
           DEB="desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.deb"
           sudo apt-get update -y
-          if ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "./$DEB"; then
+          if ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "./$DEB" 2>&1 | tee /tmp/desktop-install.log; then
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -f -y
-            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "./$DEB"
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "./$DEB" 2>&1 | tee -a /tmp/desktop-install.log
           fi
           command -v desktop
           set +e
@@ -2431,6 +2534,46 @@ jobs:
             echo "desktop service is not active; the id above came from the local config"
             sudo systemctl status desktop --no-pager || true
           fi
+
+          echo "--- automatic unattended setup from the package ---"
+          count_notes() {
+            sudo find /var/lib/desktop-install -maxdepth 1 -type f -name 'desktop-*.txt' | wc -l
+          }
+          notes=$(count_notes)
+          echo "notes after install: $notes"
+          test "$notes" -eq 1
+          note=$(sudo find /var/lib/desktop-install -maxdepth 1 -type f -name 'desktop-*.txt' | head -n 1)
+          echo "note: $note"
+          test "$(sudo stat -c '%a %U' "$note")" = "600 root"
+          test "$(sudo stat -c '%a %U' /var/lib/desktop-install)" = "700 root"
+          sudo grep -q '^verification-method: use-permanent-password$' "$note"
+          pw=$(sudo awk -F': ' '/^permanent-password: /{print $2}' "$note")
+          test "${#pw}" -eq 24
+          if grep -F -q -- "$pw" /tmp/desktop-install.log; then
+            echo "the password appeared in the install output"
+            exit 1
+          fi
+          echo "password is 24 characters and was not printed"
+          test "$(sudo desktop --option verification-method | tail -n 1)" = "use-permanent-password"
+          test "$(sudo desktop --option approve-mode | tail -n 1)" = "password"
+          echo "options verified"
+
+          echo "--- reinstall keeps the password ---"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install --reinstall -y "./$DEB" 2>&1 | tee /tmp/desktop-reinstall.log
+          test "$(count_notes)" -eq 1
+          grep -q 'existing password was kept' /tmp/desktop-reinstall.log
+          echo "reinstall kept the existing note and password"
+
+          echo "--- explicit rerun rotates ---"
+          sleep 61
+          sudo /usr/share/desktop/files/desktop-setup.sh --configure 2>&1 | tee /tmp/desktop-rerun.log
+          test "$(count_notes)" -eq 2
+          if grep -F -q -- "$pw" /tmp/desktop-rerun.log; then
+            echo "the old password appeared in the rerun output"
+            exit 1
+          fi
+          pw=
+          echo "explicit rerun wrote a second note"
 
       - name: Publish debian/rpm package
         if: ${{ false }}

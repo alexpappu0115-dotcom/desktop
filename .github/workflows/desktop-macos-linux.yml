@@ -30,9 +30,17 @@ jobs:
           set -euo pipefail
           sudo apt-get update -y
           sudo apt-get install -y shellcheck
-          shellcheck -S style installers/Install-Desktop-linux.sh installers/Install-Desktop-mac.sh
-          bash -n installers/Install-Desktop-linux.sh
-          bash -n installers/Install-Desktop-mac.sh
+          shellcheck -S style installers/Install-Desktop-linux.sh installers/Install-Desktop-mac.sh installers/macos-pkg/scripts/preinstall installers/macos-pkg/scripts/postinstall
+          shellcheck -s bash -S warning res/DEBIAN/postinst
+          for f in installers/Install-Desktop-linux.sh installers/Install-Desktop-mac.sh installers/macos-pkg/scripts/preinstall installers/macos-pkg/scripts/postinstall res/DEBIAN/postinst; do
+            bash -n "$f"
+            test -x "$f"
+          done
+          python3 -c 'import sys, xml.dom.minidom as m; [m.parse(f) for f in sys.argv[1:]]' installers/macos-pkg/component.plist installers/macos-pkg/distribution.xml.in installers/macos-pkg/resources/welcome.html installers/macos-pkg/resources/conclusion.html
+          if grep -r -i -E 'RustDesk|CortenDesk' installers/; then
+            echo "installer files still say RustDesk or CortenDesk"
+            exit 1
+          fi
 
   build:
     needs: [check-installers]

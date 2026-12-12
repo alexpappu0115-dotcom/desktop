@@ -1143,9 +1143,18 @@ jobs:
           prefix-key: ${{ matrix.job.os }}
 
       - name: Restore bridge files
+        id: restore-bridge
+        continue-on-error: true
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           # arm64's *.freezed.dart must match the freezed it resolves under Flutter 3.44.
+          name: ${{ matrix.job.arch == 'aarch64' && 'bridge-artifact-flutter-3.44' || 'bridge-artifact' }}
+          path: ./
+
+      - name: Restore bridge files retry
+        if: steps.restore-bridge.outcome == 'failure'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
           name: ${{ matrix.job.arch == 'aarch64' && 'bridge-artifact-flutter-3.44' || 'bridge-artifact' }}
           path: ./
 
@@ -1163,9 +1172,19 @@ jobs:
 
       - name: Install vcpkg dependencies
         run: |
-          if ! $VCPKG_ROOT/vcpkg \
-            install \
-            --x-install-root="$VCPKG_ROOT/installed"; then
+          # macos runners sometimes fail DNS while vcpkg fetches a port.
+          ok=0
+          for attempt in 1 2 3; do
+            if $VCPKG_ROOT/vcpkg \
+              install \
+              --x-install-root="$VCPKG_ROOT/installed"; then
+              ok=1
+              break
+            fi
+            echo "vcpkg install failed (attempt ${attempt})"
+            sleep 20
+          done
+          if [ "$ok" != 1 ]; then
             find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
               echo "$_1:"
               echo "======"
@@ -1197,7 +1216,18 @@ jobs:
             sed -i -e "s/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET = ${MIN_MACOS_VERSION};/" flutter/macos/Runner.xcodeproj/project.pbxproj
             echo "MACOSX_DEPLOYMENT_TARGET=${MIN_MACOS_VERSION}" >> "$GITHUB_ENV"
           fi
-          ./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }}
+          # CocoaPods' CDN (cdn.jsdelivr.net) drops DNS on these runners.
+          # A later attempt reuses the Rust output already in target/.
+          ok=0
+          for attempt in 1 2 3; do
+            if ./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }}; then
+              ok=1
+              break
+            fi
+            echo "build.py failed (attempt ${attempt})"
+            sleep 30
+          done
+          test "$ok" = 1
 
       - name: Test verified updates
         if: env.PUBLISH_UPDATE_METADATA == 'true'

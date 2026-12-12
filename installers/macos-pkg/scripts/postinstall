@@ -1,0 +1,14 @@
+#!/bin/bash
+# desktop .pkg postinstall: set up unattended access.
+# desktop.app is already in /Applications, so the setup script skips the copy.
+# A first install sets a new random password and writes a root-only note.
+# Reinstalling keeps the existing password. The password is never printed.
+set -euo pipefail
+
+setup="/Library/Application Support/desktop/Install-Desktop-mac.sh"
+if [[ ! -f "$setup" ]]; then
+  printf '%s\n' "desktop setup: $setup is missing."
+  exit 1
+fi
+chmod 755 "$setup"
+/bin/bash "$setup" --package

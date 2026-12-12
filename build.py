@@ -774,6 +774,9 @@ def build_flutter_deb(version, features):
         assert_staged_binary_is_drm()
         stage_libdrmtap_into_deb(build_libdrmtap_so())
 
+    # unattended setup, run by DEBIAN/postinst and kept for an explicit rerun
+    system2(
+        'install -m 755 ../installers/Install-Desktop-linux.sh tmpdeb/usr/share/desktop/files/desktop-setup.sh')
     system2('mkdir -p tmpdeb/DEBIAN')
     generate_control_file(version)
     if ships_so:

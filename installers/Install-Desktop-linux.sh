@@ -1,7 +1,30 @@
 #!/usr/bin/env bash
-# Install the desktop client for unattended access and a unique permanent password.
-# The password is never printed. Re-running rotates it and writes a new note.
+# Set up the desktop client for unattended access with a unique permanent password.
+# The password is never printed.
+#
+# Usage:
+#   sudo bash Install-Desktop-linux.sh [desktop-X.Y.Z-ARCH.deb]
+#       Install the package, then set it up. Always sets a new password and
+#       writes a new note.
+#   sudo /usr/share/desktop/files/desktop-setup.sh --configure
+#       The package is already installed. Set it up again: sets a new password
+#       and writes a new note.
+#   desktop-setup.sh --package
+#       Used by the package's own install step. Skips the install. Keeps the
+#       existing password when this computer already has a note for its desktop ID.
 set -euo pipefail
+
+mode=full
+deb_path=
+case "${1:-}" in
+  --package) mode=package ;;
+  --configure) mode=configure ;;
+  -h|--help)
+    sed -n '2,13p' "$0"
+    exit 0
+    ;;
+  *) deb_path=${1:-} ;;
+esac
 
 if [[ "$(id -u)" -ne 0 ]]; then
   exec sudo -- "$0" "$@"
@@ -10,7 +33,6 @@ fi
 note_dir=/var/lib/desktop-install
 service_name=desktop
 id_wait_seconds=120
-deb_path=${1:-}
 
 log() {
   printf '%s\n' "$1"
@@ -23,6 +45,7 @@ fail() {
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
+install_package() {
 if [[ -z "$deb_path" ]]; then
   matches=()
   while IFS= read -r found; do
@@ -70,20 +93,35 @@ if [[ -f "$sums" ]]; then
   fi
 fi
 
-install -d -m 700 -o root -g root "$note_dir"
 log "Installing desktop..."
 export DEBIAN_FRONTEND=noninteractive
+# This script sets the password itself, so the package's automatic setup is skipped.
+export DESKTOP_SKIP_AUTOSETUP=1
 apt-get update -y
 apt-get install -y "$deb_path" || apt-get install -f -y
-command -v desktop >/dev/null 2>&1 || fail "desktop was not installed on PATH."
+}
+
+install -d -m 700 -o root -g root "$note_dir"
+if [[ "$mode" == full ]]; then
+  install_package
+fi
 hash -r || true
+command -v desktop >/dev/null 2>&1 || fail "desktop is not installed on PATH."
 
 exe=$(command -v desktop)
 client_version=$("$exe" --version 2>/dev/null | tr -d '\r' | awk 'NF{line=$0} END{print line}')
 [[ -n "$client_version" ]] || client_version=unknown
 
-systemctl enable desktop
-systemctl restart desktop
+if [[ "$mode" == package ]]; then
+  # The package's install step has already enabled and started the service.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    systemctl is-active --quiet desktop && break
+    sleep 2
+  done
+else
+  systemctl enable desktop
+  systemctl restart desktop
+fi
 systemctl is-active --quiet desktop || fail "Service desktop is not active."
 log "Service desktop is enabled and active."
 
@@ -107,6 +145,18 @@ while (( SECONDS < deadline )); do
 done
 [[ -n "$device_id" ]] || fail "Timed out waiting for the desktop ID (${id_wait_seconds}s)."
 log "desktop ID obtained: $device_id"
+
+if [[ "$mode" == package ]]; then
+  existing=$(find "$note_dir" -maxdepth 1 -type f -name "desktop-${device_id}-*.txt" 2>/dev/null | sort | tail -n 1 || true)
+  current_method=$(desktop_out --option verification-method)
+  if [[ -n "$existing" && "$current_method" == use-permanent-password ]]; then
+    log "This computer is already set up. The existing password was kept (value not logged)."
+    log "Access note (root-only): $existing"
+    log "To set a new password: sudo /usr/share/desktop/files/desktop-setup.sh --configure"
+    log "Done"
+    exit 0
+  fi
+fi
 
 alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
 new_password() {

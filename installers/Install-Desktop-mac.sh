@@ -1,12 +1,40 @@
 #!/usr/bin/env bash
-# Install the desktop client from a disk image and set a unique permanent password.
-# The password is never printed. Re-running rotates it and writes a new note.
-# The build is unsigned. Apple still requires a person at the Mac to allow screen recording.
+# Set up the desktop client for unattended access with a unique permanent password.
+# The password is never printed.
+#
+# Usage:
+#   sudo bash Install-Desktop-mac.sh [desktop-X.Y.Z-ARCH.dmg]
+#       Copy desktop.app from the disk image into /Applications, then set it up.
+#       Always sets a new password and writes a new note.
+#   sudo bash Install-Desktop-mac.sh --configure
+#       desktop.app is already in /Applications (for example from the .pkg).
+#       Set it up again: sets a new password and writes a new note.
+#   Install-Desktop-mac.sh --package
+#       Used by the .pkg installer. Skips the copy. Keeps the existing password
+#       when this Mac already has a note for its desktop ID.
+#
+# The build is not notarized. Apple still requires a person at the Mac to allow screen recording.
 set -euo pipefail
+
+mode=full
+dmg_path=
+case "${1:-}" in
+  --package) mode=package ;;
+  --configure) mode=configure ;;
+  -h|--help)
+    sed -n '2,16p' "$0"
+    exit 0
+    ;;
+  *) dmg_path=${1:-} ;;
+esac
 
 if [[ "$(id -u)" -ne 0 ]]; then
   exec sudo -- "$0" "$@"
 fi
+
+# The service runs as root. Make sure the desktop commands below read and write
+# root's settings even when Installer or sudo kept the signed-in user's HOME.
+export HOME=/var/root
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   printf '%s\n' "This installer only runs on macOS."
@@ -20,7 +48,6 @@ daemon_plist="/Library/LaunchDaemons/${daemon_label}.plist"
 agent_plist="/Library/LaunchAgents/${agent_label}.plist"
 app_dest=/Applications/desktop.app
 id_wait_seconds=120
-dmg_path=${1:-}
 
 log() {
   printf '%s\n' "$1"
@@ -33,6 +60,7 @@ fail() {
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
+copy_from_dmg() {
 if [[ -z "$dmg_path" ]]; then
   matches=()
   while IFS= read -r found; do
@@ -88,9 +116,16 @@ app_src=$(find "$mount_point" -maxdepth 2 -type d -name 'desktop.app' | head -n 
 log "Copying desktop.app to /Applications..."
 rm -rf "$app_dest"
 ditto "$app_src" "$app_dest"
-xattr -dr com.apple.quarantine "$app_dest" || true
 cleanup
 trap - EXIT
+}
+
+if [[ "$mode" == full ]]; then
+  copy_from_dmg
+else
+  [[ -d "$app_dest" ]] || fail "$app_dest is not installed."
+fi
+xattr -dr com.apple.quarantine "$app_dest" 2>/dev/null || true
 
 exe="$app_dest/Contents/MacOS/desktop"
 [[ -x "$exe" ]] || fail "desktop executable is missing from $app_dest"
@@ -175,11 +210,9 @@ if [[ -n "$console_uid" && "$console_uid" != "0" ]]; then
 fi
 
 log "This Mac still needs a person at the keyboard, once:"
-log "1. If macOS says the app cannot be opened because it is from an unidentified developer, right-click desktop.app in /Applications and choose Open, then Open again. Quarantine was cleared after the disk image hash was checked, which is not a substitute for that click."
-log "2. Open System Settings, Privacy & Security, Screen Recording, and turn desktop on."
-log "3. Do the same for Accessibility, and for Input Monitoring if macOS asks."
+log "1. Open System Settings, Privacy & Security, Screen Recording, and turn desktop on."
+log "2. Do the same for Accessibility, and for Input Monitoring if macOS asks."
 log "Apple does not allow an installer to grant those permissions. Until they are on, a remote session is a black screen and keyboard and mouse do nothing."
-log "Signing and notarization need a paid Apple Developer account. This build is unsigned on purpose."
 
 client_version=$("$exe" --version 2>/dev/null | tr -d '\r' | awk 'NF{line=$0} END{print line}')
 [[ -n "$client_version" ]] || client_version=unknown
@@ -204,6 +237,18 @@ while (( SECONDS < deadline )); do
 done
 [[ -n "$device_id" ]] || fail "Timed out waiting for the desktop ID (${id_wait_seconds}s). Load the launch daemon and try again."
 log "desktop ID obtained: $device_id"
+
+if [[ "$mode" == package ]]; then
+  existing=$(find "$note_dir" -maxdepth 1 -type f -name "desktop-${device_id}-*.txt" 2>/dev/null | sort | tail -n 1 || true)
+  current_method=$(desktop_out --option verification-method)
+  if [[ -n "$existing" && "$current_method" == use-permanent-password ]]; then
+    log "This Mac is already set up. The existing password was kept (value not logged)."
+    log "Access note (root-only): $existing"
+    log "To set a new password: sudo bash '/Library/Application Support/desktop/Install-Desktop-mac.sh' --configure"
+    log "Done"
+    exit 0
+  fi
+fi
 
 alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
 new_password() {

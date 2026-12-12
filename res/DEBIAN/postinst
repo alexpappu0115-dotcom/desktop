@@ -20,5 +20,19 @@ if [ "$1" = configure ]; then
 		systemctl daemon-reload
 		systemctl enable desktop
 		systemctl start desktop || true
+
+		# Unattended access: give this computer its own permanent password and a
+		# root-only note in /var/lib/desktop-install. A reinstall or upgrade keeps
+		# the existing password. The standalone installer script sets
+		# DESKTOP_SKIP_AUTOSETUP because it does this step itself.
+		if [ -z "${DESKTOP_SKIP_AUTOSETUP:-}" ] && [ -x /usr/share/desktop/files/desktop-setup.sh ]; then
+			if ! /usr/share/desktop/files/desktop-setup.sh --package; then
+				echo "desktop: automatic setup did not finish. The package is installed."
+				echo "desktop: to finish setup, run: sudo /usr/share/desktop/files/desktop-setup.sh --configure"
+			fi
+		fi
+	else
+		echo "desktop: systemd is not running, so unattended setup was skipped."
+		echo "desktop: on a systemd computer, run: sudo /usr/share/desktop/files/desktop-setup.sh --configure"
 	fi
 fi

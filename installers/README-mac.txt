@@ -1,33 +1,64 @@
-desktop - install with unattended remote access (Mac)
+desktop for Mac - install with unattended remote access
 
-Files in this folder:
-  desktop-1.5.3-aarch64.dmg    Apple silicon
-  desktop-1.5.3-x86_64.dmg     Intel
-  Install-Desktop-mac.sh       installer script
-  SHA256SUMS.txt               file checksums, if you have them
+Download
+  Apple silicon Macs (M1, M2, M3, M4 and later): desktop-1.5.3-aarch64.pkg
+  Intel Macs:                                    desktop-1.5.3-x86_64.pkg
+  Not sure? Apple menu > About This Mac. "Chip: Apple M..." means Apple silicon.
 
-To install on a Mac:
-  1. Copy this folder to the Mac. Use the disk image that matches the Mac.
-  2. Open Terminal in the folder and run: sudo bash Install-Desktop-mac.sh
-  3. When it says Done, finish the one-time prompts below while sitting at the Mac.
+The download from GitHub is a .zip. Open it to get the .pkg. SHA256SUMS.txt
+in the same zip has the file's checksum.
 
-What it does:
-  - Checks the disk image against SHA256SUMS.txt when that file is present, and stops if the hash does not match.
-  - Copies desktop.app to /Applications and removes the download quarantine flag from that copy.
-  - Loads the launch daemon com.alexfromfl.desktop_service so desktop starts at boot.
-  - Gives this Mac its own random permanent password. The password is never shown on screen.
-  - Saves a note with the desktop ID, computer name, password, install time and version at
-    /Library/Application Support/desktop-install/desktop-<ID>-YYYY-MM-DD-HHMM.txt
-    Only root can open it. Move that note to your keys folder.
+Install
+  1. Double-click the .pkg.
+     The installer is not signed by Apple, so macOS stops it the first time:
+       - macOS 14 and earlier: Control-click (right-click) the .pkg, choose Open,
+         then choose Open again.
+       - macOS 15 and later: click Done on the warning, then open System Settings,
+         Privacy & Security, scroll down to the message about desktop-1.5.3-...pkg,
+         click Open Anyway, and enter your Mac password.
+     Or, in Terminal (adjust the file name and folder):
+       xattr -d com.apple.quarantine ~/Downloads/desktop-1.5.3-aarch64.pkg
+  2. Click Continue and Install, and enter an administrator password.
+     Near the end it waits up to two minutes while desktop gets this Mac's ID.
+  3. When it finishes, do the one-time step on the last screen (below).
 
-Running the script again sets a new password and writes a new note. The old note is left as it is.
+What the installer does, with no other steps:
+  - Puts desktop.app in /Applications.
+  - Starts the desktop service now and at every startup
+    (launch daemon com.alexfromfl.desktop_service).
+  - Gives this Mac its own random 24-character permanent password and turns on
+    password-only access, so nobody has to click Accept on this Mac.
+    The password is never shown on screen or written to the install log.
+  - Saves a note with the desktop ID, computer name, password, install time and
+    version at
+      /Library/Application Support/desktop-install/desktop-<ID>-YYYY-MM-DD-HHMM.txt
+    Only an administrator (root) can open it. Copy it to your keys folder by hand.
+    To read it in Terminal:
+      sudo cat "/Library/Application Support/desktop-install/"desktop-*.txt
 
-The password is passed to the desktop program as an argument, because that is the only way this version accepts it. It can show up for a moment in the process list. It is not printed.
+One-time step at the Mac (Apple does not let any installer do this)
+  System Settings > Privacy & Security:
+    - Screen Recording (on newer macOS, Screen & System Audio Recording): turn on desktop.
+    - Accessibility: turn on desktop.
+    - Input Monitoring, if macOS asks: turn on desktop.
+  If desktop is not listed, click +, pick desktop in Applications, and turn it on.
+  Until this is done, a remote session is a black screen and the keyboard and
+  mouse do nothing.
 
-You still have to approve the app in person. Apple does not let an installer skip this:
-  - If macOS blocks the app as unidentified, right-click desktop in /Applications, choose Open, then Open. Clearing quarantine is not the same as that click.
-  - System Settings, Privacy & Security, Screen Recording: turn desktop on.
-  - Do the same for Accessibility, and for Input Monitoring if macOS asks.
-  Until that is done, a remote session is a black screen and the keyboard and mouse do nothing.
+Reinstalling or updating
+  Running the .pkg again replaces the app and keeps the existing password.
+  No new note is written.
 
-This build is not signed and not notarized. Signing needs a paid Apple Developer account, which is a separate decision.
+Setting a new password
+  sudo bash "/Library/Application Support/desktop/Install-Desktop-mac.sh" --configure
+  This sets a new password and writes a new note. Older notes are never changed
+  or deleted.
+
+Other files
+  desktop-1.5.3-<arch>.dmg (separate download) holds desktop.app for dragging
+  into Applications by hand. It does not set anything up. Use the .pkg instead,
+  or run Install-Desktop-mac.sh with the .dmg next to it.
+
+This build is not signed with an Apple Developer ID and is not notarized,
+which is why macOS asks before opening the installer. That needs a paid Apple
+Developer account.

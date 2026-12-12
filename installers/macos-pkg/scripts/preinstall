@@ -1,0 +1,13 @@
+#!/bin/bash
+# desktop .pkg preinstall: stop a running desktop before its files are replaced.
+set -u
+
+daemon_label=com.alexfromfl.desktop_service
+agent_label=com.alexfromfl.desktop_server
+
+launchctl bootout "system/${daemon_label}" >/dev/null 2>&1 || true
+console_uid=$(stat -f '%u' /dev/console 2>/dev/null || true)
+if [[ -n "$console_uid" && "$console_uid" != "0" ]]; then
+  launchctl bootout "gui/${console_uid}/${agent_label}" >/dev/null 2>&1 || true
+fi
+exit 0

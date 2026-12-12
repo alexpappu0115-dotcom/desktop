@@ -12,6 +12,15 @@ on:
       publish-update-metadata:
         type: boolean
         default: false
+      build-windows:
+        type: boolean
+        default: true
+      build-macos:
+        type: boolean
+        default: false
+      build-linux:
+        type: boolean
+        default: false
 
 # NOTE: F-Droid builder script 'flutter/build_fdroid.sh' reads environment
 # variables from this workflow!
@@ -134,6 +143,7 @@ jobs:
     uses: ./.github/workflows/bridge.yml
 
   build-RustDeskTempTopMostWindow:
+    if: ${{ inputs.build-windows }}
     needs: [validate-update-metadata-keys]
     uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
     strategy:
@@ -152,6 +162,7 @@ jobs:
       target_version: Windows10
 
   build-for-windows-flutter:
+    if: ${{ inputs.build-windows }}
     name: ${{ matrix.job.target }}
     needs: [build-RustDeskTempTopMostWindow, generate-bridge]
     runs-on: ${{ matrix.job.os }}
@@ -207,6 +218,43 @@ jobs:
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
         with:
           version: ${{ env.LLVM_VERSION }}
+
+      - name: Ensure unzip for Flutter setup
+        # Git for Windows no longer ships unzip, and subosito/flutter-action
+        # extracts the SDK with `unzip -q -o archive -d dir`. Windows tar does.
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v unzip >/dev/null 2>&1; then
+            unzip -v | head -n 1
+            exit 0
+          fi
+          bindir="${RUNNER_TEMP}/unzip-shim"
+          mkdir -p "$bindir"
+          cat > "$bindir/unzip" <<'SHIM'
+          #!/bin/bash
+          set -euo pipefail
+          dest="."
+          zip=""
+          while [[ $# -gt 0 ]]; do
+            case "$1" in
+              -q|-o|-qq) shift ;;
+              -d) dest="$2"; shift 2 ;;
+              -*) echo "unzip shim: unsupported option $1" >&2; exit 1 ;;
+              *) zip="$1"; shift ;;
+            esac
+          done
+          [[ -n "$zip" ]] || { echo "unzip shim: missing archive" >&2; exit 1; }
+          mkdir -p "$dest"
+          wzip=$(cygpath -w "$zip")
+          wdest=$(cygpath -w "$dest")
+          /c/Windows/System32/tar.exe -xf "$wzip" -C "$wdest"
+          SHIM
+          sed -i 's/^          //' "$bindir/unzip"
+          chmod +x "$bindir/unzip"
+          cygpath -w "$bindir" >> "$GITHUB_PATH"
+          echo "shim installed; bsdtar:"
+          /c/Windows/System32/tar.exe --version | head -n 1
 
       - name: Install flutter
         id: flutter
@@ -939,7 +987,7 @@ jobs:
 
 
   build-for-macOS:
-    if: ${{ false }}
+    if: ${{ inputs.build-macos }}
     name: ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
@@ -977,8 +1025,13 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Apply desktop icon
+        run: |
+          python3 -m pip install --disable-pip-version-check pillow || python3 -m pip install --disable-pip-version-check --break-system-packages pillow
+          python3 res/apply_desktop_icon.py
+
       - name: Import the codesign cert
-        if: env.MACOS_P12_BASE64 != null
+        if: env.MACOS_P12_BASE64 != ''
         uses: apple-actions/import-codesign-certs@253ddeeac23f2bdad1646faac5c8c2832e800071 # v1
         with:
           p12-file-base64: ${{ secrets.MACOS_P12_BASE64 }}
@@ -986,13 +1039,13 @@ jobs:
           keychain: rustdesk
 
       - name: Check sign and import sign key
-        if: env.MACOS_P12_BASE64 != null
+        if: env.MACOS_P12_BASE64 != ''
         run: |
           security default-keychain -s rustdesk.keychain
           security find-identity -v
 
       - name: Import notarize key
-        if: env.MACOS_P12_BASE64 != null
+        if: env.MACOS_P12_BASE64 != ''
         uses: timheuer/base64-to-file@adaa40c0c581f276132199d4cf60afa07ce60eac # v1.2
         with:
           # https://gregoryszorc.com/docs/apple-codesign/stable/apple_codesign_rcodesign.html#notarizing-and-stapling
@@ -1001,7 +1054,7 @@ jobs:
           encodedString: ${{ secrets.MACOS_NOTARIZE_JSON }}
 
       - name: Install rcodesign tool
-        if: env.MACOS_P12_BASE64 != null
+        if: env.MACOS_P12_BASE64 != ''
         shell: bash
         run: |
           pushd /tmp
@@ -1012,7 +1065,16 @@ jobs:
 
       - name: Install build runtime
         run: |
-          brew install llvm create-dmg
+          brew install create-dmg
+          # Intel GitHub-hosted runners are Homebrew Tier 3. Current llvm has
+          # no bottle there, so `brew install llvm` compiles for about four
+          # hours and the step then exits 1. The arm64 build pours a bottle
+          # and does not put that llvm on PATH; Xcode's clang is enough.
+          if [[ "$(uname -m)" == "arm64" ]]; then
+            brew install llvm
+          else
+            echo "Skipping Homebrew llvm on Intel."
+          fi
           # pkg-config is handled in a separate step, because it may be already installed by `macos-latest`(14.7.1) runner
           if command -v pkg-config &>/dev/null; then
               echo "pkg-config is already installed"
@@ -1081,9 +1143,18 @@ jobs:
           prefix-key: ${{ matrix.job.os }}
 
       - name: Restore bridge files
+        id: restore-bridge
+        continue-on-error: true
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           # arm64's *.freezed.dart must match the freezed it resolves under Flutter 3.44.
+          name: ${{ matrix.job.arch == 'aarch64' && 'bridge-artifact-flutter-3.44' || 'bridge-artifact' }}
+          path: ./
+
+      - name: Restore bridge files retry
+        if: steps.restore-bridge.outcome == 'failure'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
           name: ${{ matrix.job.arch == 'aarch64' && 'bridge-artifact-flutter-3.44' || 'bridge-artifact' }}
           path: ./
 
@@ -1101,9 +1172,19 @@ jobs:
 
       - name: Install vcpkg dependencies
         run: |
-          if ! $VCPKG_ROOT/vcpkg \
-            install \
-            --x-install-root="$VCPKG_ROOT/installed"; then
+          # macos runners sometimes fail DNS while vcpkg fetches a port.
+          ok=0
+          for attempt in 1 2 3; do
+            if $VCPKG_ROOT/vcpkg \
+              install \
+              --x-install-root="$VCPKG_ROOT/installed"; then
+              ok=1
+              break
+            fi
+            echo "vcpkg install failed (attempt ${attempt})"
+            sleep 20
+          done
+          if [ "$ok" != 1 ]; then
             find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
               echo "$_1:"
               echo "======"
@@ -1135,7 +1216,18 @@ jobs:
             sed -i -e "s/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET = ${MIN_MACOS_VERSION};/" flutter/macos/Runner.xcodeproj/project.pbxproj
             echo "MACOSX_DEPLOYMENT_TARGET=${MIN_MACOS_VERSION}" >> "$GITHUB_ENV"
           fi
-          ./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }}
+          # CocoaPods' CDN (cdn.jsdelivr.net) drops DNS on these runners.
+          # A later attempt reuses the Rust output already in target/.
+          ok=0
+          for attempt in 1 2 3; do
+            if ./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }}; then
+              ok=1
+              break
+            fi
+            echo "build.py failed (attempt ${attempt})"
+            sleep 30
+          done
+          test "$ok" = 1
 
       - name: Test verified updates
         if: env.PUBLISH_UPDATE_METADATA == 'true'
@@ -1158,20 +1250,50 @@ jobs:
       - name: create unsigned dmg
         if: env.UPLOAD_ARTIFACT == 'true'
         run: |
+          set -euo pipefail
+          APP="./flutter/build/macos/Build/Products/Release/desktop.app"
+          test -d "$APP"
+          test -x "$APP/Contents/MacOS/desktop"
+          test -x "$APP/Contents/MacOS/service"
+          bad=$(find "$APP" \( -iname '*rustdesk*' -o -iname '*cortendesk*' -o -iname '*librustdesk*' \) -print)
+          if [ -n "$bad" ]; then
+            echo "branded names in app bundle:"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
+          bid=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")
+          bname=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$APP/Contents/Info.plist")
+          echo "bundle id: $bid"
+          echo "bundle name: $bname"
+          echo "executable: desktop"
+          case "$bid" in
+            *rustdesk*|*RustDesk*|*cortendesk*|*CortenDesk*) echo "bundle id contains a forbidden name"; exit 1 ;;
+          esac
+          test "$bname" = "desktop"
+          if grep -a -i -E 'RustDesk|CortenDesk' "$APP/Contents/Info.plist"; then
+            echo "Info.plist contains RustDesk or CortenDesk"
+            exit 1
+          fi
+          dylib=$(find "$APP" -name 'libdesktop.dylib' -print -quit)
+          test -n "$dylib"
+          python3 -c 'import sys,pathlib; data=b"\n".join(pathlib.Path(p).read_bytes() for p in sys.argv[1:]); needles=[b"desktop.alexfromfl.com", b"52155", b"50485", b"PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=", b"http://192.168.1.123:8080"]; missing=[n.decode() for n in needles if n not in data]; print("missing compiled-in server value: "+", ".join(missing)) if missing else print("compiled-in server values present"); [print(e.decode(), e in data) for e in (b"192.168.1.123", b"api-server", b":8080")] if missing else None; [print(("present: " if p in data else "absent: ")+p.decode()) for p in (b"21115", b"21116", b"21117", b"21118", b"21119", b"52154", b"52155", b"50485")]; sys.exit(1 if missing else 0)' "$dylib" "$APP/Contents/MacOS/desktop" "$APP/Contents/MacOS/service"
+          echo "--- RustDesk/CortenDesk strings in desktop and libdesktop (informational) ---"
+          { strings -a "$APP/Contents/MacOS/desktop"; strings -a "$dylib"; strings -a "$APP/Contents/MacOS/service"; } | grep -a -E 'RustDesk|CortenDesk' | sort -u | head -n 40 || true
           CREATE_DMG="$(command -v create-dmg)"
           CREATE_DMG="$(readlink -f "$CREATE_DMG")"
           sed -i -e 's/MAXIMUM_UNMOUNTING_ATTEMPTS=3/MAXIMUM_UNMOUNTING_ATTEMPTS=7/' "$CREATE_DMG"
-          create-dmg --icon "RustDesk.app" 200 190 --hide-extension "RustDesk.app" --window-size 800 400 --app-drop-link 600 185 rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg ./flutter/build/macos/Build/Products/Release/RustDesk.app
+          create-dmg --icon "desktop.app" 200 190 --hide-extension "desktop.app" --window-size 800 400 --app-drop-link 600 185 desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg "$APP"
 
       - name: Upload unsigned macOS app
         if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: rustdesk-unsigned-macos-${{ matrix.job.arch }}
-          path: rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg # can not upload the directory directly or tar.gz, which destroy the link structure, causing the codesign failed
+          name: desktop-${{ env.VERSION }}-macos-${{ matrix.job.arch }}
+          path: desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg
+          if-no-files-found: error
 
       - name: Codesign app and create signed dmg
-        if: env.MACOS_P12_BASE64 != null && env.UPLOAD_ARTIFACT == 'true'
+        if: env.MACOS_P12_BASE64 != '' && env.UPLOAD_ARTIFACT == 'true'
         run: |
           # Patch create-dmg to give more attempts to unmount image
           CREATE_DMG="$(command -v create-dmg)"
@@ -1184,43 +1306,44 @@ jobs:
           rm -rf *.dmg || true
           # the identity secret carries its own shell quoting, so expand it inline like the dmg codesign below
           bash ./.github/scripts/sign-macos-app.sh \
-            ./flutter/build/macos/Build/Products/Release/RustDesk.app \
+            ./flutter/build/macos/Build/Products/Release/desktop.app \
             ${{ secrets.MACOS_CODESIGN_IDENTITY }} \
             ./flutter/macos/Runner/Release.entitlements
           if [ "$PUBLISH_UPDATE_METADATA" = "true" ]; then
-            reported_version="$(./flutter/build/macos/Build/Products/Release/RustDesk.app/Contents/MacOS/RustDesk --version)"
+            reported_version="$(./flutter/build/macos/Build/Products/Release/desktop.app/Contents/MacOS/desktop --version)"
             if [ "$reported_version" != "$VERSION" ]; then
-              echo "::error::RustDesk reports version '$reported_version', expected '$VERSION'"
+              echo "::error::desktop reports version '$reported_version', expected '$VERSION'"
               exit 1
             fi
           fi
-          create-dmg --icon "RustDesk.app" 200 190 --hide-extension "RustDesk.app" --window-size 800 400 --app-drop-link 600 185 rustdesk-${{ env.VERSION }}.dmg ./flutter/build/macos/Build/Products/Release/RustDesk.app
-          codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict rustdesk-${{ env.VERSION }}.dmg -vvv
-          # notarize the rustdesk-${{ env.VERSION }}.dmg
-          rcodesign notary-submit --api-key-path ${{ github.workspace }}/rustdesk.json  --staple rustdesk-${{ env.VERSION }}.dmg
+          create-dmg --icon "desktop.app" 200 190 --hide-extension "desktop.app" --window-size 800 400 --app-drop-link 600 185 desktop-${{ env.VERSION }}.dmg ./flutter/build/macos/Build/Products/Release/desktop.app
+          codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict desktop-${{ env.VERSION }}.dmg -vvv
+          # notarize only when the Apple API key secret is present
+          rcodesign notary-submit --api-key-path ${{ github.workspace }}/rustdesk.json  --staple desktop-${{ env.VERSION }}.dmg
 
-      - name: Rename rustdesk
+      - name: Rename desktop dmg
         if: env.UPLOAD_ARTIFACT == 'true'
         shell: bash
         env:
           VERSION: ${{ env.VERSION }}
           ARCH: ${{ matrix.job.arch }}
         run: |
-          if [ -f "rustdesk-${VERSION}.dmg" ]; then
-              mv "rustdesk-${VERSION}.dmg" "rustdesk-${VERSION}-${ARCH}.dmg"
+          if [ -f "desktop-${VERSION}.dmg" ]; then
+              mv "desktop-${VERSION}.dmg" "desktop-${VERSION}-${ARCH}.dmg"
           fi
-          test -f "rustdesk-${VERSION}-${ARCH}.dmg"
+          test -f "desktop-${VERSION}-${ARCH}.dmg"
+          shasum -a 256 "desktop-${VERSION}-${ARCH}.dmg"
 
       - name: Upload signed macOS DMG
-        if: env.UPLOAD_ARTIFACT == 'true' && env.PUBLISH_UPDATE_METADATA == 'true' && env.MACOS_P12_BASE64 != null
+        if: env.UPLOAD_ARTIFACT == 'true' && env.PUBLISH_UPDATE_METADATA == 'true' && env.MACOS_P12_BASE64 != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: macos-${{ matrix.job.arch }}-dmg
-          path: ./rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg
+          name: desktop-${{ env.VERSION }}-macos-${{ matrix.job.arch }}-signed
+          path: ./desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg
           if-no-files-found: error
 
       - name: Publish DMG package
-        if: env.UPLOAD_ARTIFACT == 'true' && env.PUBLISH_UPDATE_METADATA != 'true'
+        if: ${{ false }}
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           prerelease: true
@@ -1929,14 +2052,14 @@ jobs:
             signed-apk/rustdesk-${{ env.VERSION }}-universal${{ env.suffix }}.apk
 
   build-rustdesk-linux:
-    if: ${{ false }}
+    if: ${{ inputs.build-linux }}
     needs: [generate-bridge]
-    name: build rustdesk linux ${{ matrix.job.target }}
+    name: build desktop linux ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.on }}
     strategy:
       fail-fast: false
       matrix:
-        # use a high level qemu-user-static
+        # x86_64 only. aarch64 Linux is optional and is not built here.
         job:
           - {
               arch: x86_64,
@@ -1945,14 +2068,6 @@ jobs:
               on: ubuntu-22.04,
               deb_arch: amd64,
               vcpkg-triplet: x64-linux,
-            }
-          - {
-              arch: aarch64,
-              target: aarch64-unknown-linux-gnu,
-              distro: ubuntu18.04,
-              on: ubuntu-22.04-arm,
-              deb_arch: arm64,
-              vcpkg-triplet: arm64-linux,
             }
     steps:
       - name: Export GitHub Actions cache environment variables
@@ -1977,6 +2092,11 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           submodules: recursive
+
+      - name: Apply desktop icon
+        run: |
+          python3 -m pip install --disable-pip-version-check pillow || python3 -m pip install --disable-pip-version-check --user pillow || python3 -m pip install --disable-pip-version-check --break-system-packages pillow
+          python3 res/apply_desktop_icon.py
 
       - name: Set Swap Space
         uses: pierotofy/set-swap-space@49819abfb41bd9b44fb781159c033dba90353a7c # v1.0
@@ -2196,40 +2316,124 @@ jobs:
             export CARGO_INCREMENTAL=0
             export DEB_ARCH=${{ matrix.job.deb_arch }}
             python3 ./build.py --flutter --skip-cargo
-            for name in rustdesk*??.deb; do
-              mv "$name" "${name%%.deb}-${{ matrix.job.arch }}.deb"
+            shopt -s nullglob
+            for name in desktop*.deb; do
+              case "$name" in
+                *-${{ matrix.job.arch }}.deb) ;;
+                *) mv "$name" "${name%.deb}-${{ matrix.job.arch }}.deb" ;;
+              esac
             done
+            echo "rpm and suse packages are not part of the desktop build"
 
-            # rpm package
-            echo -e "start packaging fedora package"
-            pushd /workspace
-            case ${{ matrix.job.arch }} in
-              aarch64)
-                sed -i "s/linux\/x64/linux\/arm64/g" ./res/rpm-flutter.spec
-                ;;
-            esac
-            HBB=`pwd` rpmbuild ./res/rpm-flutter.spec -bb
-            pushd ~/rpmbuild/RPMS/${{ matrix.job.arch }}
-            for name in rustdesk*??.rpm; do
-                mv "$name" /workspace/"${name%%.rpm}.rpm"
-            done
+      - name: Check desktop deb
+        if: env.UPLOAD_ARTIFACT == 'true'
+        run: |
+          set -euo pipefail
+          DEB="desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.deb"
+          test -f "$DEB"
+          sha256sum "$DEB"
+          rm -rf /tmp/debcheck
+          mkdir -p /tmp/debcheck
+          dpkg-deb -x "$DEB" /tmp/debcheck
+          dpkg-deb -e "$DEB" /tmp/debcheck/DEBIAN
+          bad=$(find /tmp/debcheck \( -iname '*rustdesk*' -o -iname '*cortendesk*' -o -iname '*librustdesk*' \) -print)
+          if [ -n "$bad" ]; then
+            echo "branded names in deb:"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
+          test -f /tmp/debcheck/usr/share/desktop/desktop
+          test -f /tmp/debcheck/usr/share/desktop/lib/libdesktop.so
+          unit=/tmp/debcheck/usr/share/desktop/files/systemd/desktop.service
+          grep -q '^Description=desktop$' "$unit"
+          grep -q '^ExecStart=/usr/bin/desktop --service$' "$unit"
+          if grep -i -E 'RustDesk|CortenDesk' "$unit" /tmp/debcheck/usr/share/applications/*.desktop /tmp/debcheck/DEBIAN/control /tmp/debcheck/DEBIAN/postinst /tmp/debcheck/DEBIAN/preinst /tmp/debcheck/DEBIAN/prerm /tmp/debcheck/DEBIAN/postrm; then
+            echo "package text still says RustDesk or CortenDesk"
+            exit 1
+          fi
+          grep -q '^Package: desktop$' /tmp/debcheck/DEBIAN/control
+          strings -a /tmp/debcheck/usr/share/desktop/lib/libdesktop.so > /tmp/libdesktop.strings
+          for needle in desktop.alexfromfl.com 52155 50485 'PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=' 'http://192.168.1.123:8080'; do
+            if ! grep -F -q "$needle" /tmp/libdesktop.strings; then
+              echo "missing compiled-in server value: $needle"
+              exit 1
+            fi
+          done
+          echo "compiled-in server values present"
+          echo "--- port strings in libdesktop.so (informational) ---"
+          for port in 21115 21116 21117 21118 21119 52154 52155 50485; do
+            if grep -F -q "$port" /tmp/libdesktop.strings; then
+              echo "present: $port"
+            else
+              echo "absent: $port"
+            fi
+          done
+          echo "--- RustDesk/CortenDesk strings in libdesktop.so (informational) ---"
+          grep -a -E 'RustDesk|CortenDesk' /tmp/libdesktop.strings | sort -u | head -n 40 || true
+          if command -v systemd-analyze >/dev/null 2>&1; then
+            systemd-analyze verify "$unit" || true
+          fi
 
-            # rpm suse package
-            echo -e "start packaging suse package"
-            pushd /workspace
-            case ${{ matrix.job.arch }} in
-              aarch64)
-                sed -i "s/linux\/x64/linux\/arm64/g" ./res/rpm-flutter-suse.spec
-                ;;
-            esac
-            HBB=`pwd` rpmbuild ./res/rpm-flutter-suse.spec -bb
-            pushd ~/rpmbuild/RPMS/${{ matrix.job.arch }}
-            for name in rustdesk*??.rpm; do
-                mv "$name" /workspace/"${name%%.rpm}-suse.rpm"
-            done
+      - name: Upload deb
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: env.UPLOAD_ARTIFACT == 'true'
+        with:
+          name: desktop-${{ env.VERSION }}-linux-x64
+          path: desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.deb
+          if-no-files-found: error
+
+      - name: Smoke-test desktop deb
+        if: env.UPLOAD_ARTIFACT == 'true'
+        run: |
+          set -euo pipefail
+          DEB="desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.deb"
+          sudo apt-get update -y
+          if ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "./$DEB"; then
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -f -y
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "./$DEB"
+          fi
+          command -v desktop
+          set +e
+          ver=$(desktop --version 2>&1)
+          rc=$?
+          set -e
+          printf '%s\n' "$ver"
+          test "$rc" -eq 0
+          printf '%s\n' "$ver" | grep -q '1.5.3'
+          test -x /usr/share/desktop/desktop
+          test -f /usr/lib/systemd/system/desktop.service || test -f /usr/share/desktop/files/systemd/desktop.service
+          if command -v systemd-analyze >/dev/null 2>&1; then
+            unit=$(systemctl show -p FragmentPath --value desktop || true)
+            if [ -n "$unit" ] && [ -f "$unit" ]; then
+              systemd-analyze verify "$unit" || true
+            fi
+          fi
+          echo "desktop --version smoke test passed"
+          sudo systemctl enable --now desktop || true
+          id=""
+          for _ in $(seq 1 15); do
+            id=$(timeout 20 desktop --get-id 2>/dev/null | tr -d '[:space:]' || true)
+            if [[ "$id" =~ ^[0-9]{6,12}$ ]]; then
+              break
+            fi
+            sleep 2
+          done
+          if [[ ! "$id" =~ ^[0-9]{6,12}$ ]]; then
+            echo "desktop --get-id did not return a device id (last: ${id:-empty})"
+            sudo systemctl status desktop --no-pager || true
+            sudo journalctl -u desktop --no-pager -n 80 || true
+            exit 1
+          fi
+          echo "desktop id: $id"
+          if sudo systemctl is-active --quiet desktop; then
+            echo "desktop service is active"
+          else
+            echo "desktop service is not active; the id above came from the local config"
+            sudo systemctl status desktop --no-pager || true
+          fi
 
       - name: Publish debian/rpm package
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: ${{ false }}
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           prerelease: true
@@ -2238,18 +2442,9 @@ jobs:
             rustdesk-*.deb
             rustdesk-*.rpm
 
-      - name: Upload deb
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: env.UPLOAD_ARTIFACT == 'true'
-        with:
-          name: rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.deb
-          path: rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.deb
-
-      # only x86_64 for arch since we can not find newest arm64 docker image to build
-      # old arch image does not make sense for arch since it is "arch" which always update to date
-      # and failed to makepkg arm64 on x86_64
+      # Arch and rpm packages are not part of the desktop build.
       - name: Patch archlinux PKGBUILD
-        if: matrix.job.arch == 'x86_64' && env.UPLOAD_ARTIFACT == 'true'
+        if: ${{ false }}
         run: |
           sed -i "s/x86_64/${{ matrix.job.arch }}/g" res/PKGBUILD
           if [[ "${{ matrix.job.arch }}" == "aarch64" ]]; then
@@ -2257,7 +2452,7 @@ jobs:
           fi
 
       - name: Build archlinux package
-        if: matrix.job.arch == 'x86_64' && env.UPLOAD_ARTIFACT == 'true'
+        if: ${{ false }}
         uses: rustdesk-org/arch-makepkg-action@04200739ed1d0bf6f2188b6736b26a767c57a7f9 # no release tag; commit 2026-05-26
         with:
           packages:
@@ -2265,7 +2460,7 @@ jobs:
             cd res && HBB=`pwd`/.. FLUTTER=1 makepkg -f
 
       - name: Publish archlinux package
-        if: matrix.job.arch == 'x86_64' && env.UPLOAD_ARTIFACT == 'true'
+        if: ${{ false }}
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           prerelease: true

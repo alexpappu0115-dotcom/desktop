@@ -34,6 +34,14 @@ def save_ico(im: Image.Image, path: Path) -> None:
     im.save(path, format="ICO", sizes=sizes)
 
 
+def save_icns(im: Image.Image, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    base = im.resize((1024, 1024), Image.Resampling.LANCZOS)
+    sizes = [16, 32, 64, 128, 256, 512]
+    extras = [base.resize((size, size), Image.Resampling.LANCZOS) for size in sizes]
+    base.save(path, format="ICNS", append_images=extras)
+
+
 def save_logo_svg(path: Path) -> None:
     # Raster logo is the source of truth. This SVG only exists so a leftover
     # vector reference cannot still be the RustDesk mark.
@@ -76,6 +84,7 @@ def main() -> None:
         ROOT / "res" / "scalable.svg",
     ):
         save_logo_svg(path)
+    save_icns(im, ROOT / "flutter" / "macos" / "Runner" / "AppIcon.icns")
     print(f"applied {SOURCE}")
 
 

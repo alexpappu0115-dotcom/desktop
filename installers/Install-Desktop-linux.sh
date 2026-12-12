@@ -153,9 +153,30 @@ if [[ "$mode" == package ]]; then
     log "This computer is already set up. The existing password was kept (value not logged)."
     log "Access note (root-only): $existing"
     log "To set a new password: sudo /usr/share/desktop/files/desktop-setup.sh --configure"
+    systemctl disable --now desktop-autosetup.timer >/dev/null 2>&1 || true
     log "Done"
     exit 0
   fi
+fi
+
+# The password is handed to the per-session desktop --server, which only runs
+# while someone is logged in to a graphical desktop (or a login screen is up).
+server_running() {
+  pgrep -f -- 'desktop --server' >/dev/null 2>&1
+}
+waited=0
+until server_running || (( waited >= 30 )); do
+  sleep 3
+  waited=$((waited + 3))
+done
+if ! server_running; then
+  if [[ "$mode" == package ]]; then
+    log "desktop is installed. No one is logged in to a graphical desktop yet, so the password is not set yet."
+    log "Setup will finish automatically after someone logs in (desktop-autosetup.timer checks every minute)."
+    systemctl enable --now desktop-autosetup.timer >/dev/null 2>&1 || true
+    exit 75
+  fi
+  fail "No graphical desktop session is running, so the password cannot be set yet. Log in to the desktop on this computer and run this again."
 fi
 
 alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
@@ -253,5 +274,6 @@ mv -n "$pending" "$final"
 [[ -f "$final" && ! -e "$pending" ]] || fail "Could not publish the note without overwriting."
 chmod 600 "$final"
 chown root:root "$final"
+systemctl disable --now desktop-autosetup.timer >/dev/null 2>&1 || true
 log "Installed and verified. desktop ID $device_id. Access note (root-only): $final"
 log "Done"

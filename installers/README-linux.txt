@@ -26,8 +26,13 @@ That is all. The package sets itself up during install:
 
 The install output ends with a line like:
   Installed and verified. desktop ID 123456789. Access note (root-only): ...
-If it says "automatic setup did not finish" instead, the package is still
-installed; run the command in the next section.
+
+The password is handed to desktop's screen-sharing part, which only runs while
+someone is logged in to a graphical desktop (or a login screen is showing).
+If nobody is, the install says so and finishes setup by itself within a minute
+of someone logging in (desktop-autosetup.timer). The note appears then.
+If it says "automatic setup did not finish", the package is still installed;
+run the command under "Setting a new password".
 
 Reinstalling or updating
   Installing the package again, or a newer version, keeps the existing password.
@@ -43,6 +48,8 @@ Install-Desktop-linux.sh (optional)
     sudo bash Install-Desktop-linux.sh
   It installs the package and always sets a new password and note. It checks
   the .deb against SHA256SUMS.txt first when that file is there.
+
+No Linux equivalent of the Mac permission prompts is needed or offered.
 
 Screen sharing
   A remote session needs someone logged in to a graphical desktop. With nobody

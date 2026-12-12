@@ -1,0 +1,9 @@
+[Unit]
+Description=desktop unattended access setup
+After=desktop.service
+Requires=desktop.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/share/desktop/files/desktop-setup.sh --package
+SuccessExitStatus=75

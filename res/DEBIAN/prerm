@@ -9,9 +9,11 @@ case $1 in
 		
 		if [ "systemd" == "${INITSYS}" ]; then
 
+			systemctl disable --now desktop-autosetup.timer >/dev/null 2>&1 || true
 			systemctl stop desktop || true
 			systemctl disable desktop || true
 			rm /etc/systemd/system/desktop.service /usr/lib/systemd/system/desktop.service || true
+			rm -f /usr/lib/systemd/system/desktop-autosetup.service /usr/lib/systemd/system/desktop-autosetup.timer
 			
 			serverUser=$(ps -ef | grep -E 'desktop +--server' | grep -v 'sudo ' | awk '{print $1}' | head -1)
 			if [ "$serverUser" != "" ] && [ "$serverUser" != "root" ]

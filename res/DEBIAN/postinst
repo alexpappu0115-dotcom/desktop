@@ -17,6 +17,7 @@ if [ "$1" = configure ]; then
 		if [ -e /usr/bin/pkill ]; then
 			sed -i "s|pkill|/usr/bin/pkill|g" /usr/lib/systemd/system/desktop.service
 		fi
+		cp /usr/share/desktop/files/systemd/desktop-autosetup.service /usr/share/desktop/files/systemd/desktop-autosetup.timer /usr/lib/systemd/system/ 2>/dev/null || true
 		systemctl daemon-reload
 		systemctl enable desktop
 		systemctl start desktop || true
@@ -26,7 +27,9 @@ if [ "$1" = configure ]; then
 		# the existing password. The standalone installer script sets
 		# DESKTOP_SKIP_AUTOSETUP because it does this step itself.
 		if [ -z "${DESKTOP_SKIP_AUTOSETUP:-}" ] && [ -x /usr/share/desktop/files/desktop-setup.sh ]; then
-			if ! /usr/share/desktop/files/desktop-setup.sh --package; then
+			rc=0
+			/usr/share/desktop/files/desktop-setup.sh --package || rc=$?
+			if [ "$rc" -ne 0 ] && [ "$rc" -ne 75 ]; then
 				echo "desktop: automatic setup did not finish. The package is installed."
 				echo "desktop: to finish setup, run: sudo /usr/share/desktop/files/desktop-setup.sh --configure"
 			fi

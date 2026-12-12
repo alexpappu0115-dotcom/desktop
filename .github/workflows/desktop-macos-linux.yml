@@ -1,0 +1,46 @@
+name: desktop macOS and Linux
+
+# workflow_dispatch is the intended trigger. GitHub will not start a
+# workflow_dispatch file until that file exists on the default branch, and
+# this branch must not be pushed there. The push filter is only this branch,
+# so a merge to desktop does not build macOS or Linux on every commit.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/macos-linux
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: desktop-macos-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-installers:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Check installer scripts
+        run: |
+          set -euo pipefail
+          sudo apt-get update -y
+          sudo apt-get install -y shellcheck
+          shellcheck -S style installers/Install-Desktop-linux.sh installers/Install-Desktop-mac.sh
+          bash -n installers/Install-Desktop-linux.sh
+          bash -n installers/Install-Desktop-mac.sh
+
+  build:
+    needs: [check-installers]
+    uses: ./.github/workflows/flutter-build.yml
+    with:
+      upload-artifact: true
+      upload-tag: desktop-1.5.3
+      publish-update-metadata: false
+      build-windows: false
+      build-macos: true
+      build-linux: true

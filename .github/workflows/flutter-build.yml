@@ -2440,6 +2440,8 @@ jobs:
           fi
           grep -q '^Package: desktop$' /tmp/debcheck/DEBIAN/control
           test -x /tmp/debcheck/usr/share/desktop/files/desktop-setup.sh
+          test -f /tmp/debcheck/usr/share/desktop/files/systemd/desktop-autosetup.service
+          test -f /tmp/debcheck/usr/share/desktop/files/systemd/desktop-autosetup.timer
           grep -q 'desktop-setup.sh --package' /tmp/debcheck/DEBIAN/postinst
           if grep -i -E 'RustDesk|CortenDesk' /tmp/debcheck/usr/share/desktop/files/desktop-setup.sh; then
             echo "setup script still says RustDesk or CortenDesk"
@@ -2539,8 +2541,40 @@ jobs:
           count_notes() {
             sudo find /var/lib/desktop-install -maxdepth 1 -type f -name 'desktop-*.txt' | wc -l
           }
+          count_pending() {
+            sudo find /var/lib/desktop-install -maxdepth 1 -type f -name '*.pending' | wc -l
+          }
           notes=$(count_notes)
           echo "notes after install: $notes"
+          if ! pgrep -f -- 'desktop --server' >/dev/null; then
+            # A CI runner has no graphical session, so the per-session --server that takes the
+            # password never starts. Check the deferred path instead of the full one.
+            echo "no graphical session on this runner; checking the deferred setup path"
+            test "$notes" -eq 0
+            test "$(count_pending)" -eq 0
+            grep -q 'Setup will finish automatically' /tmp/desktop-install.log
+            systemctl is-enabled desktop-autosetup.timer
+            systemctl is-active desktop-autosetup.timer
+            systemd-analyze verify /usr/lib/systemd/system/desktop-autosetup.service /usr/lib/systemd/system/desktop-autosetup.timer || true
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install --reinstall -y "./$DEB" 2>&1 | tee /tmp/desktop-reinstall.log
+            test "$(count_notes)" -eq 0
+            test "$(count_pending)" -eq 0
+            if sudo /usr/share/desktop/files/desktop-setup.sh --configure > /tmp/desktop-rerun.log 2>&1; then
+              echo "--configure should refuse without a graphical session"
+              exit 1
+            fi
+            cat /tmp/desktop-rerun.log
+            grep -q 'No graphical desktop session' /tmp/desktop-rerun.log
+            test "$(count_pending)" -eq 0
+            echo "deferred setup path verified; no password was generated"
+            sudo apt-get remove -y desktop
+            if systemctl list-unit-files desktop-autosetup.timer | grep -q desktop-autosetup; then
+              echo "desktop-autosetup.timer left behind after remove"
+              exit 1
+            fi
+            echo "remove cleaned up the setup timer"
+            exit 0
+          fi
           test "$notes" -eq 1
           note=$(sudo find /var/lib/desktop-install -maxdepth 1 -type f -name 'desktop-*.txt' | head -n 1)
           echo "note: $note"

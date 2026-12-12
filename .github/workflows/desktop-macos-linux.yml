@@ -1,14 +1,12 @@
 name: desktop macOS and Linux
 
 # workflow_dispatch is the intended trigger. GitHub will not start a
-# workflow_dispatch file until that file exists on the default branch, and
-# this branch must not be pushed there. The push filter is only this branch,
-# so a merge to desktop does not build macOS or Linux on every commit.
+# workflow_dispatch file until that file exists on the default branch.
+# A push trigger scoped to this branch is added only while a build still
+# has to be started from here. It is off now so a Windows-only fix does
+# not queue a second macOS and Linux build.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feature/macos-linux
 
 permissions:
   contents: write
@@ -16,7 +14,7 @@ permissions:
 
 concurrency:
   group: desktop-macos-linux-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   check-installers:

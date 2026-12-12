@@ -219,6 +219,43 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
+      - name: Ensure unzip for Flutter setup
+        # Git for Windows no longer ships unzip, and subosito/flutter-action
+        # extracts the SDK with `unzip -q -o archive -d dir`. Windows tar does.
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v unzip >/dev/null 2>&1; then
+            unzip -v | head -n 1
+            exit 0
+          fi
+          bindir="${RUNNER_TEMP}/unzip-shim"
+          mkdir -p "$bindir"
+          cat > "$bindir/unzip" <<'SHIM'
+          #!/bin/bash
+          set -euo pipefail
+          dest="."
+          zip=""
+          while [[ $# -gt 0 ]]; do
+            case "$1" in
+              -q|-o|-qq) shift ;;
+              -d) dest="$2"; shift 2 ;;
+              -*) echo "unzip shim: unsupported option $1" >&2; exit 1 ;;
+              *) zip="$1"; shift ;;
+            esac
+          done
+          [[ -n "$zip" ]] || { echo "unzip shim: missing archive" >&2; exit 1; }
+          mkdir -p "$dest"
+          wzip=$(cygpath -w "$zip")
+          wdest=$(cygpath -w "$dest")
+          /c/Windows/System32/tar.exe -xf "$wzip" -C "$wdest"
+          SHIM
+          sed -i 's/^          //' "$bindir/unzip"
+          chmod +x "$bindir/unzip"
+          cygpath -w "$bindir" >> "$GITHUB_PATH"
+          echo "shim installed; bsdtar:"
+          /c/Windows/System32/tar.exe --version | head -n 1
+
       - name: Install flutter
         id: flutter
         # arm64 builds with FLUTTER_WINDOWS_ARM_VERSION (>=3.44); x64 stays on FLUTTER_VERSION.

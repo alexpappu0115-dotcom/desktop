@@ -11,7 +11,7 @@ on:
       - feature/macos-linux
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 concurrency:

@@ -53,6 +53,36 @@ pub const DESKTOP_ID_PORT: i32 = 52155;
 pub const DESKTOP_RELAY_HOST: &str = "desktop.alexfromfl.com";
 pub const DESKTOP_RELAY_PORT: i32 = 50485;
 pub const DESKTOP_API: &str = "http://192.168.1.123:8080";
+// Intel macOS release LTO drops this literal: its only other use is the
+// overwrite map, and that link does not keep the bytes. The array is loaded
+// from the macOS entry points below so the address stays in the binary.
+#[cfg(target_os = "macos")]
+#[used]
+#[no_mangle]
+pub static DESKTOP_API_KEEP: [u8; DESKTOP_API.len()] = {
+    const N: usize = DESKTOP_API.len();
+    let src = DESKTOP_API.as_bytes();
+    let mut out = [0u8; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = src[i];
+        i += 1;
+    }
+    out
+};
+
+#[cfg(target_os = "macos")]
+#[inline(never)]
+pub fn desktop_api_pinned() -> &'static str {
+    let mut acc = 0u8;
+    let mut i = 0;
+    while i < DESKTOP_API_KEEP.len() {
+        acc ^= unsafe { std::ptr::read_volatile(DESKTOP_API_KEEP.as_ptr().add(i)) };
+        i += 1;
+    }
+    std::hint::black_box(acc);
+    std::str::from_utf8(&DESKTOP_API_KEEP).unwrap_or(DESKTOP_API)
+}
 pub const DESKTOP_RS_PUB_KEY: &str = "PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=";
 
 pub const RENDEZVOUS_TIMEOUT: u64 = 12_000;
@@ -99,7 +129,16 @@ lazy_static::lazy_static! {
             "relay-server".to_owned(),
             format!("{DESKTOP_RELAY_HOST}:{DESKTOP_RELAY_PORT}"),
         );
-        m.insert("api-server".to_owned(), DESKTOP_API.to_owned());
+        m.insert("api-server".to_owned(), {
+            #[cfg(target_os = "macos")]
+            {
+                desktop_api_pinned().to_owned()
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                DESKTOP_API.to_owned()
+            }
+        });
         m.insert("key".to_owned(), DESKTOP_RS_PUB_KEY.to_owned());
         RwLock::new(m)
     };

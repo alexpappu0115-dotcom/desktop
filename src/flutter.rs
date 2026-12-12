@@ -112,6 +112,11 @@ fn load_plugin_in_app_path(dll_name: &str) -> Result<Library, LibError> {
 #[cfg(not(windows))]
 #[no_mangle]
 pub extern "C" fn rustdesk_core_main() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        // Release LTO on Intel drops the API address unless a live entry reads it.
+        std::hint::black_box(hbb_common::config::desktop_api_pinned());
+    }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use hbb_common::libc;

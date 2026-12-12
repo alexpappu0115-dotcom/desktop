@@ -37,6 +37,10 @@ What the installer does, with no other steps:
       sudo cat "/Library/Application Support/desktop-install/"desktop-*.txt
 
 One-time step at the Mac (Apple does not let any installer do this)
+  When the installer finishes, it opens desktop and then System Settings at
+  Privacy & Security for you (first Screen Recording, then Accessibility).
+  desktop's window shows a card for each missing permission; its button opens
+  the same setting.
   System Settings > Privacy & Security:
     - Screen Recording (on newer macOS, Screen & System Audio Recording): turn on desktop.
     - Accessibility: turn on desktop.

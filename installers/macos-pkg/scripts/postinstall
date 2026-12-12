@@ -12,3 +12,25 @@ if [[ ! -f "$setup" ]]; then
 fi
 chmod 755 "$setup"
 /bin/bash "$setup" --package
+
+# macOS does not let an installer grant Screen Recording or Accessibility.
+# The closest thing: open desktop once for the signed-in user, so it shows its
+# own permission card, then open the two Privacy & Security panes it needs.
+# Nothing below may make the install fail.
+open_for_console_user() {
+  local user uid
+  user=$(stat -f '%Su' /dev/console 2>/dev/null || true)
+  case "$user" in
+    ''|root|loginwindow|_mbsetupuser) return 0 ;;
+  esac
+  uid=$(id -u "$user" 2>/dev/null || true)
+  [[ -n "$uid" ]] || return 0
+  launchctl asuser "$uid" sudo -u "$user" open -a /Applications/desktop.app >/dev/null 2>&1 || true
+  sleep 3
+  launchctl asuser "$uid" sudo -u "$user" open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" >/dev/null 2>&1 || true
+  sleep 2
+  launchctl asuser "$uid" sudo -u "$user" open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" >/dev/null 2>&1 || true
+  printf '%s\n' "Opened desktop and the Screen Recording and Accessibility settings for $user."
+}
+open_for_console_user || true
+exit 0

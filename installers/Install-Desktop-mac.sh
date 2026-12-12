@@ -12,6 +12,8 @@
 #   Install-Desktop-mac.sh --package
 #       Used by the .pkg installer. Skips the copy. Keeps the existing password
 #       when this Mac already has a note for its desktop ID.
+#   Install-Desktop-mac.sh --send-pending
+#       Retry delivering encrypted note copies to the drop box (run by a timer).
 #
 # The build is not notarized. Apple still requires a person at the Mac to allow screen recording.
 set -euo pipefail
@@ -21,8 +23,9 @@ dmg_path=
 case "${1:-}" in
   --package) mode=package ;;
   --configure) mode=configure ;;
+  --send-pending) mode=send-pending ;;
   -h|--help)
-    sed -n '2,16p' "$0"
+    sed -n '2,18p' "$0"
     exit 0
     ;;
   *) dmg_path=${1:-} ;;
@@ -57,6 +60,185 @@ fail() {
   log "FAILED: $1"
   exit 1
 }
+
+
+# ---- drop box: an encrypted copy of each note for the Georgetown-mini keys folder ----------
+# The local root-only note is always kept. The copy is encrypted to a public key whose private
+# half exists only on Georgetown-mini, so this script, the network and the drop box can never
+# read it. Upload problems never fail the install: the sealed copy waits in the outbox and a
+# timer retries. The password is never printed.
+#
+# PLACEHOLDERS - replace both at go-live with the output of Initialize-DesktopDrop.ps1:
+DROP_URL_DEFAULT='https://desktopdrop.alexfromfl.com/v1/drop'   # PLACEHOLDER drop URL
+DROP_PUBKEY_DEFAULT='-----BEGIN PUBLIC KEY-----
+REPLACE_WITH_DESKTOP_DROP_PUBLIC_KEY
+-----END PUBLIC KEY-----'                                       # PLACEHOLDER public key
+# Test hooks only: DESKTOP_DROP_URL, DESKTOP_DROP_PUBKEY_FILE.
+drop_url=${DESKTOP_DROP_URL:-$DROP_URL_DEFAULT}
+outbox="$note_dir/outbox"
+
+drop_pubkey() {
+  if [[ -n "${DESKTOP_DROP_PUBKEY_FILE:-}" ]]; then
+    cat -- "$DESKTOP_DROP_PUBKEY_FILE"
+  else
+    printf '%s\n' "$DROP_PUBKEY_DEFAULT"
+  fi
+}
+
+drop_configured() {
+  local key
+  key=$(drop_pubkey 2>/dev/null) || return 1
+  [[ "$key" == *"BEGIN PUBLIC KEY"* && "$key" != *REPLACE_WITH* ]] || return 1
+  command -v openssl >/dev/null 2>&1
+}
+
+# drop_seal NOTE OUT: write a DDROP1 envelope (RSA-OAEP wrapped key, AES-256-CBC, HMAC-SHA256).
+drop_seal() {
+  local note=$1 out=$2 work pub khex mhex ivhex wrapped ct header mac
+  work=$(mktemp -d "$outbox/.seal.XXXXXX") || return 1
+  pub="$work/pub.pem"
+  drop_pubkey > "$pub" || { rm -rf "$work"; return 1; }
+  if ! khex=$(openssl rand -hex 32) || ! mhex=$(openssl rand -hex 32) || ! ivhex=$(openssl rand -hex 16); then
+    rm -rf "$work"
+    return 1
+  fi
+  wrapped=$(printf '%s%s' "$khex" "$mhex" | openssl pkeyutl -encrypt -pubin -inkey "$pub" -pkeyopt rsa_padding_mode:oaep 2>/dev/null | openssl base64 -A)
+  if [[ -z "$wrapped" ]]; then
+    wrapped=$(printf '%s%s' "$khex" "$mhex" | openssl rsautl -encrypt -oaep -pubin -inkey "$pub" 2>/dev/null | openssl base64 -A)
+  fi
+  ct=$(openssl enc -aes-256-cbc -K "$khex" -iv "$ivhex" -in "$note" 2>/dev/null | openssl base64 -A)
+  rm -rf "$work"
+  [[ -n "$wrapped" && -n "$ct" ]] || return 1
+  header=$(printf 'DDROP1\n%s\n%s\n%s\n' "$wrapped" "$ivhex" "$ct"; printf x)
+  header=${header%x}
+  mac=$(printf '%s' "$header" | openssl dgst -sha256 -hmac "$mhex" | awk '{print $NF}')
+  khex=
+  mhex=
+  [[ "$mac" =~ ^[0-9a-f]{64}$ ]] || return 1
+  ( umask 077; set -C; printf '%s%s\n' "$header" "$mac" > "$out" ) || return 1
+}
+
+# drop_post FILE URL -> 0 delivered, 1 retry later, 2 refused for good
+drop_post() {
+  local f=$1 url=$2 code
+  if command -v curl >/dev/null 2>&1; then
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -X POST -H 'Content-Type: text/plain' --data-binary @"$f" "$url" 2>/dev/null || true)
+  elif command -v wget >/dev/null 2>&1; then
+    if wget -q -O /dev/null --timeout=30 --header='Content-Type: text/plain' --post-file="$f" "$url" 2>/dev/null; then code=201; else code=000; fi
+  elif command -v python3 >/dev/null 2>&1; then
+    code=$(python3 - "$f" "$url" 2>/dev/null <<'PY' || true
+import sys, urllib.request, urllib.error
+data = open(sys.argv[1], 'rb').read()
+req = urllib.request.Request(sys.argv[2], data=data, method='POST', headers={'Content-Type': 'text/plain'})
+try:
+    print(urllib.request.urlopen(req, timeout=30).status)
+except urllib.error.HTTPError as e:
+    print(e.code)
+except Exception:
+    print('000')
+PY
+)
+  else
+    code=000
+  fi
+  case "$code" in
+    200|201) return 0 ;;
+    400|404|411|413) return 2 ;;
+    *) return 1 ;;
+  esac
+}
+
+drop_send_pending() {
+  local f leaf rest id stamp rc left=0
+  [[ -d "$outbox" ]] || { drop_unschedule; return 0; }
+  for f in "$outbox"/desktop-*.ddrop; do
+    [[ -f "$f" ]] || continue
+    leaf=$(basename -- "$f" .ddrop)
+    rest=${leaf#desktop-}
+    id=${rest%%-*}
+    stamp=${rest#*-}
+    [[ "$id" =~ ^[0-9]{6,12}$ ]] || continue
+    rc=0
+    drop_post "$f" "$drop_url/$id/$stamp" || rc=$?
+    case "$rc" in
+      0) rm -f -- "$f"; log "Encrypted copy of note desktop-$id-$stamp delivered to the drop box." ;;
+      2) mkdir -p "$outbox/refused"; mv -n -- "$f" "$outbox/refused/" 2>/dev/null || true; log "The drop box refused desktop-$id-$stamp. It is kept in $outbox/refused." ;;
+      *) left=$((left + 1)) ;;
+    esac
+  done
+  if (( left > 0 )); then
+    log "$left encrypted note copy(ies) not delivered yet. A timer will retry."
+    drop_schedule
+  else
+    drop_unschedule
+  fi
+  return 0
+}
+
+# drop_queue_note NOTE ID STAMP: seal the note into the outbox and try to deliver it now.
+drop_queue_note() {
+  local note=$1 id=$2 stamp=$3 out try
+  if ! drop_configured; then
+    log "Drop box is not configured in this build. The note stays on this computer only."
+    return 0
+  fi
+  install -d -m 700 "$outbox" || return 0
+  out="$outbox/desktop-$id-$stamp.ddrop"
+  if [[ ! -e "$out" ]]; then
+    drop_seal "$note" "$out" || { log "Could not encrypt the note copy for the drop box. The local note is unaffected."; rm -f -- "$out"; return 0; }
+  fi
+  for try in 1 2 3; do
+    drop_send_pending
+    [[ -e "$out" ]] || return 0
+    if (( try < 3 )); then sleep $((try * 5)); fi
+  done
+  return 0
+}
+
+drop_label=com.alexfromfl.desktop_drop
+drop_plist="/Library/LaunchDaemons/${drop_label}.plist"
+drop_script="/Library/Application Support/desktop/Install-Desktop-mac.sh"
+
+drop_schedule() {
+  [[ -f "$drop_plist" ]] && return 0
+  if [[ ! -f "$drop_script" ]]; then
+    install -d -m 755 "/Library/Application Support/desktop" && install -m 755 "$0" "$drop_script" || return 0
+  fi
+  cat > "$drop_plist" <<PLIST || return 0
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${drop_label}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>${drop_script}</string>
+    <string>--send-pending</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>3600</integer>
+  <key>RunAtLoad</key>
+  <false/>
+</dict>
+</plist>
+PLIST
+  chown root:wheel "$drop_plist" && chmod 644 "$drop_plist"
+  launchctl bootstrap system "$drop_plist" >/dev/null 2>&1 || launchctl load -w "$drop_plist" >/dev/null 2>&1 || true
+}
+
+# Called last: when the retry job itself runs this, bootout ends it, which is fine.
+drop_unschedule() {
+  [[ -f "$drop_plist" ]] || return 0
+  rm -f -- "$drop_plist"
+  launchctl bootout "system/${drop_label}" >/dev/null 2>&1 || true
+}
+
+if [[ "$mode" == send-pending ]]; then
+  drop_send_pending
+  exit 0
+fi
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
@@ -245,6 +427,7 @@ if [[ "$mode" == package ]]; then
     log "This Mac is already set up. The existing password was kept (value not logged)."
     log "Access note (root-only): $existing"
     log "To set a new password: sudo bash '/Library/Application Support/desktop/Install-Desktop-mac.sh' --configure"
+    drop_send_pending || true
     log "Done"
     exit 0
   fi
@@ -344,5 +527,6 @@ mv -n "$pending" "$final"
 [[ -f "$final" && ! -e "$pending" ]] || fail "Could not publish the note without overwriting."
 chmod 600 "$final"
 chown root:wheel "$final"
+drop_queue_note "$final" "$device_id" "$stamp" || true
 log "Installed and verified. desktop ID $device_id. Access note (root-only): $final"
 log "Done"

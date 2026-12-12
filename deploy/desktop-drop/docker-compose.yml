@@ -1,0 +1,29 @@
+# desktop drop box. Own compose project, own network: it never touches the relay containers.
+# Deploy to /opt/desktop-drop on the droplet. Both ports bind to the WireGuard address only.
+name: desktop-drop
+services:
+  drop:
+    build: ./server
+    image: desktop-drop:1
+    container_name: desktop-drop
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DROP_CLIENT_IP_HEADER: CF-Connecting-IP
+    ports:
+      - "${DROP_BIND_IP:-10.77.77.1}:52160:52160"
+      - "${DROP_BIND_IP:-10.77.77.1}:52161:52161"
+    volumes:
+      - ./data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+    networks: [drop]
+networks:
+  drop:
+    name: desktop-drop

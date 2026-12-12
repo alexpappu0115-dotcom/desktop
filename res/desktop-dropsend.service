@@ -1,0 +1,8 @@
+[Unit]
+Description=desktop drop box retry (encrypted note copies)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/share/desktop/files/desktop-setup.sh --send-pending

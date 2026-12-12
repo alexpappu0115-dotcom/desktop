@@ -778,7 +778,7 @@ def build_flutter_deb(version, features):
     system2(
         'install -m 755 ../installers/Install-Desktop-linux.sh tmpdeb/usr/share/desktop/files/desktop-setup.sh')
     system2(
-        'install -m 644 ../res/desktop-autosetup.service ../res/desktop-autosetup.timer tmpdeb/usr/share/desktop/files/systemd/')
+        'install -m 644 ../res/desktop-autosetup.service ../res/desktop-autosetup.timer ../res/desktop-dropsend.service ../res/desktop-dropsend.timer tmpdeb/usr/share/desktop/files/systemd/')
     system2('mkdir -p tmpdeb/DEBIAN')
     generate_control_file(version)
     if ships_so:

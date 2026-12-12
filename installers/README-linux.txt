@@ -21,8 +21,17 @@ That is all. The package sets itself up during install:
   - Saves a note with the desktop ID, computer name, password, install time and
     version at
       /var/lib/desktop-install/desktop-<ID>-YYYY-MM-DD-HHMM.txt
-    Only root can open it. Copy it to your keys folder by hand.
+    Only root can open it.
     To read it:  sudo sh -c 'cat /var/lib/desktop-install/desktop-*.txt'
+  - Also sends an encrypted copy of the note to the drop box at
+    desktopdrop.alexfromfl.com, which files it in the keys folder on
+    Georgetown-mini automatically. The installer holds only a public key, so it
+    can lock the note but can never read one back. The local note is kept too.
+    If the drop box can't be reached, the install still finishes. The locked
+    copy waits in /var/lib/desktop-install/outbox
+    and desktop-dropsend.timer tries again every hour until it is delivered, then removes
+    itself. Until the drop box goes live this step is skipped and only the
+    local note is written.
 
 The install output ends with a line like:
   Installed and verified. desktop ID 123456789. Access note (root-only): ...

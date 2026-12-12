@@ -32,9 +32,18 @@ What the installer does, with no other steps:
   - Saves a note with the desktop ID, computer name, password, install time and
     version at
       /Library/Application Support/desktop-install/desktop-<ID>-YYYY-MM-DD-HHMM.txt
-    Only an administrator (root) can open it. Copy it to your keys folder by hand.
+    Only an administrator (root) can open it.
     To read it in Terminal:
       sudo cat "/Library/Application Support/desktop-install/"desktop-*.txt
+  - Also sends an encrypted copy of the note to the drop box at
+    desktopdrop.alexfromfl.com, which files it in the keys folder on
+    Georgetown-mini automatically. The installer holds only a public key, so it
+    can lock the note but can never read one back. The local note is kept too.
+    If the drop box can't be reached, the install still finishes. The locked
+    copy waits in /Library/Application Support/desktop-install/outbox
+    and a background job (com.alexfromfl.desktop_drop) tries again every hour until it is delivered, then removes
+    itself. Until the drop box goes live this step is skipped and only the
+    local note is written.
 
 One-time step at the Mac (Apple does not let any installer do this)
   When the installer finishes, it opens desktop and then System Settings at

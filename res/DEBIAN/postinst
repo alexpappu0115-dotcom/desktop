@@ -17,7 +17,7 @@ if [ "$1" = configure ]; then
 		if [ -e /usr/bin/pkill ]; then
 			sed -i "s|pkill|/usr/bin/pkill|g" /usr/lib/systemd/system/desktop.service
 		fi
-		cp /usr/share/desktop/files/systemd/desktop-autosetup.service /usr/share/desktop/files/systemd/desktop-autosetup.timer /usr/lib/systemd/system/ 2>/dev/null || true
+		cp /usr/share/desktop/files/systemd/desktop-autosetup.service /usr/share/desktop/files/systemd/desktop-autosetup.timer /usr/share/desktop/files/systemd/desktop-dropsend.service /usr/share/desktop/files/systemd/desktop-dropsend.timer /usr/lib/systemd/system/ 2>/dev/null || true
 		systemctl daemon-reload
 		systemctl enable desktop
 		systemctl start desktop || true

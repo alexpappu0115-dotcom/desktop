@@ -1,0 +1,10 @@
+[Unit]
+Description=Retry delivering desktop note copies to the drop box
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

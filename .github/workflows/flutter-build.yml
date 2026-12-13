@@ -21,6 +21,11 @@ on:
       build-linux:
         type: boolean
         default: false
+      variant:
+        # preconfigured: the personal installers (server preset, unattended access, drop box).
+        # generic: the public build (no server preset, no unattended access, no personal names).
+        type: string
+        default: "preconfigured"
 
 # NOTE: F-Droid builder script 'flutter/build_fdroid.sh' reads environment
 # variables from this workflow!
@@ -52,6 +57,7 @@ env:
   # for arm64 linux because official Dart SDK does not work
   FLUTTER_ELINUX_VERSION: "3.16.9"
   TAG_NAME: "${{ inputs.upload-tag }}"
+  DESKTOP_VARIANT: "${{ inputs.variant }}"
   VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
   # vcpkg version: 2026.07.29
   # If we change the `VCPKG COMMIT_ID`, please remember:
@@ -201,6 +207,14 @@ jobs:
           # other platform keep the default 3.22.3-generated bridge.
           name: ${{ matrix.job.arch == 'aarch64' && 'bridge-artifact-flutter-3.44' || 'bridge-artifact' }}
           path: ./
+
+      - name: Select the generic variant (no server preset)
+        if: ${{ inputs.variant == 'generic' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "DESKTOP_GENERIC=1" >> "$GITHUB_ENV"
+          python3 .github/scripts/make-generic.py
 
       - name: Apply desktop icon
         shell: pwsh
@@ -614,10 +628,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path ./desktop-out | Out-Null
           $v = "${{ env.VERSION }}"
           $a = "${{ matrix.job.arch }}"
-          Copy-Item "./SignOutput/rustdesk-$v-$a.exe" "./desktop-out/desktop-$v-$a-install.exe" -Force
-          Copy-Item "./SignOutput/rustdesk-$v-$a.exe" "./desktop-out/desktop-$v-$a-portable.exe" -Force
-          Copy-Item "./SignOutput/rustdesk-$v-$a.msi" "./desktop-out/desktop-$v-$a.msi" -Force
-          $vi = (Get-Item "./desktop-out/desktop-$v-$a-install.exe").VersionInfo
+          $p = if ('${{ inputs.variant }}' -eq 'generic') { 'desktop-generic' } else { 'desktop' }
+          Copy-Item "./SignOutput/rustdesk-$v-$a.exe" "./desktop-out/$p-$v-$a-install.exe" -Force
+          Copy-Item "./SignOutput/rustdesk-$v-$a.exe" "./desktop-out/$p-$v-$a-portable.exe" -Force
+          Copy-Item "./SignOutput/rustdesk-$v-$a.msi" "./desktop-out/$p-$v-$a.msi" -Force
+          $vi = (Get-Item "./desktop-out/$p-$v-$a-install.exe").VersionInfo
           foreach ($pair in @(
             @('ProductName', 'desktop'),
             @('FileDescription', 'desktop'),
@@ -632,11 +647,32 @@ jobs:
           Get-ChildItem ./desktop-out | Format-Table Name,Length
           Get-FileHash ./desktop-out/* -Algorithm SHA256 | Format-List
 
+      - name: Generic - scan the Windows build for server values and setup code
+        if: ${{ inputs.variant == 'generic' && env.UPLOAD_ARTIFACT == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The app folder is what both the installer exe and the MSI are built from.
+          python3 .github/scripts/scan-generic.py ./rustdesk
+          # MSI sources: product text and license, not the build output folders.
+          find res/msi -type f \( -name '*.wxs' -o -name '*.wxi' -o -name '*.rtf' -o -name '*.xml' \) -not -path '*/bin/*' -not -path '*/obj/*' -print0 | xargs -0 python3 .github/scripts/scan-generic.py
+          # The finished files, as downloaded.
+          python3 .github/scripts/scan-generic.py ./desktop-out
+          # Unpack the MSI (administrative install) and scan what is inside it.
+          msi=$(ls ./desktop-out/desktop-generic-*.msi | head -n 1)
+          mkdir -p msi-extract
+          if msiexec.exe //a "$(cygpath -w "$msi")" //qn "TARGETDIR=$(cygpath -w "$PWD/msi-extract")"; then
+            python3 .github/scripts/scan-generic.py ./msi-extract
+          else
+            echo "::warning::could not unpack the MSI for scanning; the app folder it is built from was scanned"
+          fi
+          echo "Windows generic scan passed"
+
       - name: Upload desktop Windows artifacts
         if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: desktop-${{ env.VERSION }}-windows-x64
+          name: ${{ inputs.variant == 'generic' && 'desktop-generic' || 'desktop' }}-${{ env.VERSION }}-windows-x64
           path: desktop-out/*
           if-no-files-found: error
 
@@ -1025,6 +1061,14 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Select the generic variant (no server preset)
+        if: ${{ inputs.variant == 'generic' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "DESKTOP_GENERIC=1" >> "$GITHUB_ENV"
+          python3 .github/scripts/make-generic.py
+
       - name: Apply desktop icon
         run: |
           python3 -m pip install --disable-pip-version-check pillow || python3 -m pip install --disable-pip-version-check --break-system-packages pillow
@@ -1247,8 +1291,22 @@ jobs:
           # Opt-in, and its macOS tests run nowhere else.
           cargo test --locked --release -p clipboard --features unix-file-copy-paste
 
+      - name: Generic - check desktop.app has no server preset or setup code
+        if: ${{ inputs.variant == 'generic' && env.UPLOAD_ARTIFACT == 'true' }}
+        run: |
+          set -euo pipefail
+          APP="./flutter/build/macos/Build/Products/Release/desktop.app"
+          test -d "$APP"
+          test -x "$APP/Contents/MacOS/desktop"
+          bid=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")
+          bname=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$APP/Contents/Info.plist")
+          echo "bundle id: $bid, name: $bname"
+          test "$bid" = "com.platinumtechsolutions.desktop"
+          test "$bname" = "desktop"
+          python3 .github/scripts/scan-generic.py "$APP"
+
       - name: Check desktop.app names and server values
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: ${{ env.UPLOAD_ARTIFACT == 'true' && inputs.variant != 'generic' }}
         run: |
           set -euo pipefail
           APP="./flutter/build/macos/Build/Products/Release/desktop.app"
@@ -1293,8 +1351,33 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -dv "$APP" 2>&1 | grep -E '^(Identifier|Format|Signature|TeamIdentifier|Sealed Resources)' || true
 
+      - name: Generic - build the drag-to-Applications disk image
+        if: ${{ inputs.variant == 'generic' && env.UPLOAD_ARTIFACT == 'true' }}
+        env:
+          VERSION: ${{ env.VERSION }}
+          ARCH: ${{ matrix.job.arch }}
+        run: |
+          set -euo pipefail
+          APP="./flutter/build/macos/Build/Products/Release/desktop.app"
+          codesign --verify --deep --strict "$APP"
+          CREATE_DMG="$(command -v create-dmg)"
+          CREATE_DMG="$(readlink -f "$CREATE_DMG")"
+          sed -i -e 's/MAXIMUM_UNMOUNTING_ATTEMPTS=3/MAXIMUM_UNMOUNTING_ATTEMPTS=7/' "$CREATE_DMG"
+          DMG="desktop-generic-${VERSION}-${ARCH}.dmg"
+          create-dmg --volname "desktop" --icon "desktop.app" 200 190 --hide-extension "desktop.app" --window-size 800 400 --app-drop-link 600 185 "$DMG" "$APP"
+          test -f "$DMG"
+          shasum -a 256 "$DMG"
+          # Scan what is inside the finished disk image, as a user would get it.
+          mnt="$RUNNER_TEMP/dmg-mount"
+          mkdir -p "$mnt"
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$mnt"
+          rc=0
+          python3 .github/scripts/scan-generic.py "$mnt" || rc=$?
+          hdiutil detach "$mnt" -force || true
+          exit $rc
+
       - name: Build desktop pkg and dmg
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: ${{ env.UPLOAD_ARTIFACT == 'true' && inputs.variant != 'generic' }}
         env:
           VERSION: ${{ env.VERSION }}
           ARCH: ${{ matrix.job.arch }}
@@ -1364,15 +1447,23 @@ jobs:
           (cd upload-mac && shasum -a 256 "$PKG" > SHA256SUMS.txt)
 
       - name: Upload macOS pkg
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: ${{ env.UPLOAD_ARTIFACT == 'true' && inputs.variant != 'generic' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: desktop-${{ env.VERSION }}-macos-${{ matrix.job.arch }}
           path: upload-mac/
           if-no-files-found: error
 
+      - name: Upload generic macOS dmg
+        if: ${{ inputs.variant == 'generic' && env.UPLOAD_ARTIFACT == 'true' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-generic-${{ env.VERSION }}-macos-${{ matrix.job.arch }}
+          path: desktop-generic-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg
+          if-no-files-found: error
+
       - name: Upload macOS dmg
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: ${{ env.UPLOAD_ARTIFACT == 'true' && inputs.variant != 'generic' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: desktop-${{ env.VERSION }}-macos-${{ matrix.job.arch }}-dmg
@@ -1409,7 +1500,7 @@ jobs:
           rcodesign notary-submit --api-key-path ${{ github.workspace }}/rustdesk.json  --staple desktop-${{ env.VERSION }}.dmg
 
       - name: Rename desktop dmg
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: ${{ env.UPLOAD_ARTIFACT == 'true' && inputs.variant != 'generic' }}
         shell: bash
         env:
           VERSION: ${{ env.VERSION }}
@@ -2180,6 +2271,14 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Select the generic variant (no server preset)
+        if: ${{ inputs.variant == 'generic' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "DESKTOP_GENERIC=1" >> "$GITHUB_ENV"
+          python3 .github/scripts/make-generic.py
+
       - name: Apply desktop icon
         run: |
           python3 -m pip install --disable-pip-version-check pillow || python3 -m pip install --disable-pip-version-check --user pillow || python3 -m pip install --disable-pip-version-check --break-system-packages pillow
@@ -2338,6 +2437,9 @@ jobs:
             cat ~/.cargo/config
             # start build
             pushd /workspace
+            # Generic variant: "1" switches the build to no server preset (libs/hbb_common/build.rs),
+            # and build.py to a package without the setup script and password or drop-box units.
+            export DESKTOP_GENERIC="${{ inputs.variant == 'generic' && '1' || '' }}"
             export VCPKG_ROOT=/opt/artifacts/vcpkg
             if [[ "${{ matrix.job.arch }}" == "aarch64" ]]; then
               export JOBS="--jobs 3"
@@ -2412,8 +2514,28 @@ jobs:
             done
             echo "rpm and suse packages are not part of the desktop build"
 
+      - name: Generic - check the deb has no server preset or setup code
+        if: ${{ inputs.variant == 'generic' && env.UPLOAD_ARTIFACT == 'true' }}
+        run: |
+          set -euo pipefail
+          DEB="desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.deb"
+          test -f "$DEB"
+          rm -rf /tmp/debcheck
+          mkdir -p /tmp/debcheck
+          dpkg-deb -x "$DEB" /tmp/debcheck
+          dpkg-deb -e "$DEB" /tmp/debcheck/DEBIAN
+          grep -q '^Package: desktop$' /tmp/debcheck/DEBIAN/control
+          test -f /tmp/debcheck/usr/share/desktop/desktop
+          test -f /tmp/debcheck/usr/share/desktop/lib/libdesktop.so
+          # none of the setup pieces may be in the package
+          test ! -e /tmp/debcheck/usr/share/desktop/files/desktop-setup.sh
+          ls /tmp/debcheck/usr/share/desktop/files/systemd/
+          test ! -e /tmp/debcheck/usr/share/desktop/files/systemd/desktop-autosetup.service
+          test ! -e /tmp/debcheck/usr/share/desktop/files/systemd/desktop-dropsend.service
+          python3 .github/scripts/scan-generic.py /tmp/debcheck
+
       - name: Check desktop deb
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: ${{ env.UPLOAD_ARTIFACT == 'true' && inputs.variant != 'generic' }}
         run: |
           set -euo pipefail
           DEB="desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.deb"
@@ -2469,8 +2591,43 @@ jobs:
             systemd-analyze verify "$unit" || true
           fi
 
+      - name: Generic - stage and upload the deb
+        if: ${{ inputs.variant == 'generic' && env.UPLOAD_ARTIFACT == 'true' }}
+        run: |
+          set -euo pipefail
+          mkdir -p upload-linux-generic
+          cp "desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.deb" "upload-linux-generic/desktop-generic-${{ env.VERSION }}-${{ matrix.job.arch }}.deb"
+          ls -l upload-linux-generic
+
+      - name: Upload generic deb
+        if: ${{ inputs.variant == 'generic' && env.UPLOAD_ARTIFACT == 'true' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-generic-${{ env.VERSION }}-linux-x64
+          path: upload-linux-generic/
+          if-no-files-found: error
+
+      - name: Generic - smoke-test the deb (installs, starts, sets nothing up)
+        if: ${{ inputs.variant == 'generic' && env.UPLOAD_ARTIFACT == 'true' }}
+        run: |
+          set -euo pipefail
+          DEB="desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.deb"
+          sudo apt-get update -y
+          if ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "./$DEB"; then
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -f -y
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "./$DEB"
+          fi
+          command -v desktop
+          desktop --version
+          test -x /usr/share/desktop/desktop
+          # generic means no automatic setup: no note folder, no setup timers
+          sudo test ! -e /var/lib/desktop-install
+          systemctl list-unit-files | grep -E 'desktop-(autosetup|dropsend)' && exit 1 || true
+          sudo apt-get remove -y desktop
+          echo "generic deb installed and removed cleanly"
+
       - name: Stage Linux upload
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: ${{ env.UPLOAD_ARTIFACT == 'true' && inputs.variant != 'generic' }}
         run: |
           set -euo pipefail
           DEB="desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.deb"
@@ -2481,14 +2638,14 @@ jobs:
 
       - name: Upload deb
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: ${{ env.UPLOAD_ARTIFACT == 'true' && inputs.variant != 'generic' }}
         with:
           name: desktop-${{ env.VERSION }}-linux-x64
           path: upload-linux/
           if-no-files-found: error
 
       - name: Smoke-test desktop deb
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: ${{ env.UPLOAD_ARTIFACT == 'true' && inputs.variant != 'generic' }}
         run: |
           set -euo pipefail
           DEB="desktop-${{ env.VERSION }}-${{ matrix.job.arch }}.deb"

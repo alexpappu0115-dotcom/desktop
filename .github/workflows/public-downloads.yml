@@ -1,0 +1,189 @@
+name: public downloads
+
+# Builds the GENERIC variant (no server preset, no unattended access, no personal names),
+# assembles the public download site from public-site/, and deploys it to Cloudflare Pages.
+#
+# Runs on a v* tag push and on workflow_dispatch (and on pushes to its own branch, build only). A manual run only BUILDS and ASSEMBLES
+# unless the "deploy" input is ticked. The deploy step also needs both repo secrets
+# (CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID); without them it skips with a notice.
+# Preconfigured installers never enter this workflow: it builds variant "generic" only,
+# downloads only artifacts named desktop-generic-*, and asserts the site has nothing else.
+
+on:
+  push:
+    tags:
+      - "v*"
+    # Until this file is on the default branch, a push to this branch starts a build-only run.
+    # A branch push never deploys; only a tag push or the manual deploy input does.
+    branches:
+      - feature/public-downloads
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy the assembled site to Cloudflare Pages (production). Leave off for a build-only run."
+        type: boolean
+        default: false
+
+# The called build workflow declares contents: write / actions: write, so the caller must allow it.
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: public-downloads-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scan-selftest:
+    name: scanner self-test
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Prove the generic scan rejects bad input
+        run: python3 .github/scripts/scan-generic.py --self-test
+
+  build:
+    needs: [scan-selftest]
+    uses: ./.github/workflows/flutter-build.yml
+    with:
+      upload-artifact: true
+      upload-tag: public-downloads
+      publish-update-metadata: false
+      build-windows: true
+      build-macos: true
+      build-linux: true
+      variant: generic
+
+  assemble:
+    name: assemble the public site
+    needs: [build]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download the generic build artifacts (only desktop-generic-*)
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: desktop-generic-*
+          merge-multiple: true
+          path: generic-files
+
+      - name: Assert only generic files came down
+        run: |
+          set -euo pipefail
+          ls -l generic-files
+          # The Windows artifact also carries a portable copy of the installer; the site lists the installer and MSI only.
+          rm -f generic-files/desktop-generic-*-portable.exe
+          bad=$(find generic-files -type f ! -name 'desktop-generic-*' -print)
+          if [ -n "$bad" ]; then
+            echo "::error::non-generic files in the download set:"; echo "$bad"; exit 1
+          fi
+          if find generic-files -type f \( -iname '*.pkg' -o -iname '*.ps1' -o -iname 'SHA256SUMS*' -o -iname 'README*' -o -iname 'Install-Desktop*' \) | grep -q .; then
+            echo "::error::installer scripts, pkg or readme files found in the generic download set"; exit 1
+          fi
+          test "$(find generic-files -type f | wc -l)" -eq 5
+
+      - name: Build the site (files, versions, SHA256 checksums)
+        run: |
+          set -euo pipefail
+          python3 public-site/build-site.py \
+            --downloads generic-files \
+            --site public-site \
+            --out public-site-dist \
+            --release "${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
+
+      - name: Assert the site holds generic content only
+        run: |
+          set -euo pipefail
+          cd public-site-dist
+          # 1. exact layout
+          top=$(ls -A | LC_ALL=C sort | tr '\n' ' ')
+          echo "top level: $top"
+          test "$top" = "_headers downloads guides index.html style.css "
+          dl=$(ls -A downloads | LC_ALL=C sort | tr '\n' ' ')
+          echo "downloads: $dl"
+          # every download is one of the five public generic names (plus the checksum files)
+          for f in downloads/*; do
+            case "$(basename "$f")" in
+              SHA256SUMS|version.json|desktop-*-macos-apple-silicon.dmg|desktop-*-macos-intel.dmg|desktop-*-windows-x64-setup.exe|desktop-*-windows-x64.msi|desktop-*-linux-amd64.deb) ;;
+              *) echo "::error::unexpected file in downloads: $f"; exit 1 ;;
+            esac
+          done
+          test "$(ls downloads | wc -l)" -eq 7
+          cd ..
+          # 2. no preconfigured material anywhere in the site
+          if find public-site-dist \( -ipath '*preconfigured*' -o -iname '*.pkg' -o -iname '*.ps1' -o -iname 'Install-Desktop*' -o -iname 'README*' \) | grep -q .; then
+            echo "::error::preconfigured or installer-script content in the site"; exit 1
+          fi
+          if grep -r -l 'PRECONFIGURED-GUIDE-DO-NOT-PUBLISH' public-site-dist; then
+            echo "::error::a preconfigured guide is in the site"; exit 1
+          fi
+          # no file in the site is byte-identical to a preconfigured guide
+          for g in docs/guides/preconfigured/*; do
+            h=$(sha256sum "$g" | cut -d' ' -f1)
+            if find public-site-dist -type f -exec sha256sum {} + | grep -q "^$h"; then
+              echo "::error::$g is in the site"; exit 1
+            fi
+          done
+          # 3. no server address, personal host, drop box or key
+          python3 .github/scripts/scan-generic.py --hard-only public-site-dist
+          echo "site assertions passed"
+
+      - name: Upload the assembled site (preview)
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: public-site-dist
+          path: public-site-dist
+          if-no-files-found: error
+          retention-days: 14
+
+  deploy:
+    name: deploy to Cloudflare Pages
+    needs: [assemble]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WANT_DEPLOY: ${{ (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.deploy) }}
+    steps:
+      - name: Decide whether to deploy
+        id: decide
+        run: |
+          if [ "$WANT_DEPLOY" != "true" ]; then
+            echo "::notice::Deploy skipped: this was a manual build-only run (the deploy input was not ticked)."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "::notice::Deploy skipped: the repo secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not both set."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Deploying to Cloudflare Pages project desktop-downloads (production branch main)."
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download the assembled site
+        if: steps.decide.outputs.go == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: public-site-dist
+          path: public-site-dist
+
+      - name: Deploy to Cloudflare Pages
+        if: steps.decide.outputs.go == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy public-site-dist --project-name=desktop-downloads --branch=main

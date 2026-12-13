@@ -17,7 +17,7 @@ services:
       - ./data:/data
     read_only: true
     cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    security_opt: ["no-new-privileges=true"]
     mem_limit: 128m
     pids_limit: 64
     logging:
@@ -27,3 +27,5 @@ services:
 networks:
   drop:
     name: desktop-drop
+    driver_opts:
+      com.docker.network.bridge.name: br-ddrop # named so the droplet's nftables rules can match it

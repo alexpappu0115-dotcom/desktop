@@ -33,6 +33,16 @@ Text format: `DDROP1\n<b64 wrapped keys>\n<iv hex>\n<b64 ciphertext>\n<hmac hex>
 Ports: 52160 is the public drop and 52161 is the pull. Both are bound to the WireGuard
 IP only. The service refuses 8080, 52157, 50487 and 21115-21119.
 
+## Status (2026-12-12 7:50 PM ET)
+Steps 1-5 and 7 (over WireGuard) are done; the test note desktop-test-999999999-2026-12-12-1945.txt was filed.
+Waiting for Portal: the Cloudflare hostname (step 6) and the installer rebuild (step 8).
+
+Add-KeyNote.ps1 (real interface): `-Folder -Service -Account`, with the secret piped in, plus `-Note` and `-Supersedes`.
+It names the file `<service>-<account>-<filing time yyyy-MM-dd-HHmm>.txt` and adds a `# ` header.
+- Puller notes are named `desktop-<ID>-<filing time>.txt`. The install time is in the note's `# Note:` header.
+- Test ID 999999999 is filed as `desktop-test-999999999-...`.
+- Two notes for one ID in the same minute: the second waits for the next run.
+
 ## Go-live checklist (each step needs Alex's yes where marked)
 1. **Georgetown-mini, as georgetown.** Copy `deploy/georgetown-mini` to
    `C:\Users\georgetown\Documents\desktop-drop\`. Confirm `keys\_tools\Add-KeyNote.ps1` exists
@@ -44,6 +54,7 @@ IP only. The service refuses 8080, 52157, 50487 and 21115-21119.
    - It refuses to run again unless you pass `-Rotate`. Rotating appends new notes and never edits old ones.
 3. Check that `ssh -i ~/.ssh/alexfromfl_vm alex@192.168.1.123 curl --version` works.
    Then run `Register-DesktopDropPull.ps1`, which creates the task "desktop drop pull" every 5 min.
+   It needs an elevated (UAC) run to register as S4U, which runs while signed out. Without elevation it falls back to running only while georgetown is signed in.
    Log: `%LOCALAPPDATA%\desktop-drop\pull-log.txt`.
 4. **Droplet** (shared-service rule: open a ticket and notify the bots first). Copy
    `deploy/desktop-drop` to `/opt/desktop-drop`, then run:
@@ -51,8 +62,12 @@ IP only. The service refuses 8080, 52157, 50487 and 21115-21119.
    `mkdir -p data && chown 10001:10001 data && chmod 700 data`,
    `docker compose up -d --build`.
    The relay compose project is not touched.
-5. **Droplet firewall.** Allow tcp 52160 and 52161 in on wg0 from 10.77.77.2 only.
-   Nothing new opens on the public interface.
+5. **Droplet firewall** (/etc/nftables.conf, table inet desk).
+   - Ports 52160, 52161 and 52162 are allowed only on wg0 and only from 10.77.77.2.
+   - A prerouting guard (priority -150) drops anything else before Docker's DNAT.
+   - The forward chain allows only the named bridges br-ddrop and br-desktopc.
+   - The config now replaces only `table inet desk` (it no longer runs `flush ruleset`), so Docker's tables survive a reload.
+   - Nothing new opens on the public interface.
 6. **Portal / Cloudflare (Alex's yes: this exposes a new hostname).**
    - On the alexfromfl-files tunnel, add the public hostname `desktopdrop.alexfromfl.com` pointing to `http://10.77.77.1:52160`.
    - No Access policy, because installers must POST without a login.

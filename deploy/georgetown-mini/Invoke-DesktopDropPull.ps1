@@ -5,9 +5,10 @@
   Runs as georgetown every 5 minutes (Register-DesktopDropPull.ps1). For each waiting blob it
   downloads the ciphertext, decrypts it with the newest desktopdrop-privatekey note, checks the
   desktop ID inside matches, files it ONLY through keys\_tools\Add-KeyNote.ps1 as
-  desktop-<ID>-YYYY-MM-DD-HHMM.txt in keys\Desktop-alexfromfl, and only then deletes the blob.
-  Never overwrites: an identical existing note just clears the blob; a different note with the
-  same name is filed with a -2, -3 ... suffix. Blobs that fail to decrypt or whose inner
+  desktop-<ID>-YYYY-MM-DD-HHMM.txt in keys\Desktop-alexfromfl (Add-KeyNote stamps the filing
+  time; the install time is in the note), and only then deletes the blob. Never overwrites: an
+  identical existing note just clears the blob; Add-KeyNote refuses a name that exists (two
+  notes for one ID in the same minute), and that blob simply waits for the next run. Blobs that fail to decrypt or whose inner
   desktop ID does not match are moved (still encrypted) to %LOCALAPPDATA%\desktop-drop\rejected. Passwords are never logged.
 
   Transport Ssh (default): pull API calls run as curl on the files VM, which reaches the droplet
@@ -24,7 +25,9 @@ param(
   [string]$SshTarget = 'alex@192.168.1.123',
   [string]$SshKey = (Join-Path $env:USERPROFILE '.ssh\alexfromfl_vm'),
   [string]$SshExe = 'ssh',
-  [string]$StateDir = (Join-Path $env:LOCALAPPDATA 'desktop-drop')
+  [string]$StateDir = (Join-Path $env:LOCALAPPDATA 'desktop-drop'),
+  # IDs filed as desktop-test-<ID>-... so test uploads are clearly marked in the ledger.
+  [string[]]$TestIds = @('999999999')
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'DesktopDrop.Common.ps1')
@@ -108,19 +111,18 @@ try {
         continue
       }
       $dir = Join-Path $KeysRoot $Subfolder
-      $base = "desktop-$id-$stamp"
-      $fileName = "$base.txt"; $n = 1; $dup = $false
-      while (Test-Path -LiteralPath (Join-Path $dir $fileName)) {
-        if ([IO.File]::ReadAllText((Join-Path $dir $fileName)) -eq $note) { $dup = $true; break }
-        $n++; $fileName = "$base-$n.txt"
-      }
-      if (-not $dup) {
-        $target = Add-DropKeyNote $AddKeyNote $fileName $note
-        if ([IO.File]::ReadAllText($target) -ne $note) { $note = $null; throw "filed note $fileName does not match the decrypted copy; blob kept" }
-        Write-PullLog "Filed $fileName in keys\$Subfolder."
-        $filed++
+      $acct = $(if ($TestIds -contains $id) { "test-$id" } else { $id })
+      $existing = @()
+      if (Test-Path -LiteralPath $dir) { $existing = @(Get-ChildItem -LiteralPath $dir -Filter "desktop-$acct-*.txt" -File | Where-Object { $_.Name -match "^desktop-$acct-\d{4}-\d{2}-\d{2}-\d{4}\.txt$" } | Sort-Object Name) }
+      $dupOf = $existing | Where-Object { Test-DropNoteBody $_.FullName $note } | Select-Object -First 1
+      if ($dupOf) {
+        Write-PullLog "Upload $name matches $($dupOf.Name) already in keys\$Subfolder; clearing the duplicate upload."
       } else {
-        Write-PullLog "$fileName is already in keys\$Subfolder; clearing the duplicate upload."
+        $prev = $existing | Select-Object -Last 1
+        $target = Add-DropKeyNote $AddKeyNote 'desktop' $acct $note "desktop access note from the drop box; installed $stamp; upload $name" $(if ($prev) { $prev.Name } else { '' })
+        if (-not (Test-DropNoteBody $target $note)) { $note = $null; throw "filed note $(Split-Path -Leaf $target) does not match the decrypted copy; blob kept" }
+        Write-PullLog "Filed $(Split-Path -Leaf $target) in keys\$Subfolder."
+        $filed++
       }
       $note = $null
       $d = Invoke-DropApi 'DELETE' ('/v1/pull/' + $name) $token

@@ -75,25 +75,35 @@ function Get-DropNewestKeyNote([string]$Pattern) {
   return Get-ChildItem -LiteralPath $dir -Filter $Pattern -File | Sort-Object Name -Descending | Select-Object -First 1
 }
 
-# Adds a new note ONLY through keys\_tools\Add-KeyNote.ps1. Its parameter names are detected, so
-# the script works with -Subfolder/-Folder, -FileName/-Name and -Content/-Text/-Body/-Value.
-function Add-DropKeyNote([string]$AddKeyNotePath, [string]$FileName, [string]$Content) {
+# Adds a new note ONLY through keys\_tools\Add-KeyNote.ps1 (-Folder -Service -Account, secret piped,
+# -Note, -Supersedes). Add-KeyNote names the file <service>-<account>-<now yyyy-MM-dd-HHmm>.txt,
+# adds its own header, creates it with CreateNew and refuses if it exists. Returns the new path.
+function Add-DropKeyNote([string]$AddKeyNotePath, [string]$Service, [string]$Account, [string]$Body, [string]$Note = '', [string]$Supersedes = '') {
   if (-not (Test-Path -LiteralPath $AddKeyNotePath)) { throw "Add-KeyNote.ps1 not found at $AddKeyNotePath" }
-  $cmd = Get-Command -Name $AddKeyNotePath -CommandType ExternalScript
-  $names = @($cmd.Parameters.Keys)
-  $folderP = @('Subfolder', 'Folder', 'SubFolder', 'Category') | Where-Object { $names -contains $_ } | Select-Object -First 1
-  $nameP = @('FileName', 'Name', 'NoteName') | Where-Object { $names -contains $_ } | Select-Object -First 1
-  $textP = @('Content', 'Text', 'Body', 'Value') | Where-Object { $names -contains $_ } | Select-Object -First 1
-  if (-not $folderP -or -not $nameP -or -not $textP) {
-    throw ('Add-KeyNote.ps1 parameters not recognized (' + ($names -join ', ') + '). Adjust Add-DropKeyNote.')
+  $names = @((Get-Command -Name $AddKeyNotePath -CommandType ExternalScript).Parameters.Keys)
+  foreach ($p in 'Folder', 'Service', 'Account', 'Secret', 'Note', 'Supersedes') {
+    if ($names -notcontains $p) { throw ('Add-KeyNote.ps1 has no -' + $p + ' parameter (has: ' + ($names -join ', ') + ').') }
   }
-  $target = Join-Path (Join-Path $script:DropKeysRoot $script:DropSubfolder) $FileName
-  if (Test-Path -LiteralPath $target) { throw "refusing: $FileName already exists in the keys folder" }
-  $splat = @{}
-  $splat[$folderP] = $script:DropSubfolder
-  $splat[$nameP] = $FileName
-  $splat[$textP] = $Content
-  & $AddKeyNotePath @splat | Out-Null
-  if (-not (Test-Path -LiteralPath $target)) { throw "Add-KeyNote.ps1 did not create $FileName" }
+  $splat = @{ Folder = $script:DropSubfolder; Service = $Service; Account = $Account }
+  if ($Note) { $splat.Note = $Note }
+  if ($Supersedes) { $splat.Supersedes = $Supersedes }
+  $out = @($Body | & $AddKeyNotePath @splat)
+  $line = $out | Where-Object { "$_" -like 'Created new keys note: *' } | Select-Object -Last 1
+  if (-not $line) { throw 'Add-KeyNote.ps1 did not report a new note.' }
+  $target = ("$line").Substring('Created new keys note: '.Length).Trim()
+  if (-not (Test-Path -LiteralPath $target)) { throw "Add-KeyNote.ps1 did not create $target" }
+  $leaf = Split-Path -Leaf $target
+  $dirFull = [IO.Path]::GetFullPath((Join-Path $script:DropKeysRoot $script:DropSubfolder)).TrimEnd('\', '/')
+  if ([IO.Path]::GetFullPath((Split-Path -Parent $target)).TrimEnd('\', '/') -ne $dirFull) { throw "Add-KeyNote.ps1 wrote outside $($script:DropSubfolder): $leaf" }
   return $target
+}
+
+# True when a keys note's body (after Add-KeyNote's '# ' header lines) equals $Body.
+function Test-DropNoteBody([string]$Path, [string]$Body) {
+  $lines = [IO.File]::ReadAllText($Path) -split "\r?\n"
+  $i = 0
+  while ($i -lt $lines.Count -and $lines[$i].StartsWith('# ')) { $i++ }
+  $have = (($lines[$i..($lines.Count - 1)]) -join "`n").Trim()
+  $want = (($Body -split "\r?\n") -join "`n").Trim()
+  return $have -ceq $want
 }

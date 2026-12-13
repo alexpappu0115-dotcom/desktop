@@ -4,7 +4,7 @@
 .DESCRIPTION
   Generates the drop box RSA-3072 key pair and a pull token ON THIS PC. The private key and the
   token are filed only through keys\_tools\Add-KeyNote.ps1 into keys\Desktop-alexfromfl as new
-  notes (desktopdrop-privatekey-<stamp>.txt, desktopdrop-pulltoken-<stamp>.txt). Nothing is
+  notes (desktopdrop-privatekey-<stamp>.txt, desktopdrop-pulltoken-<stamp>.txt; Add-KeyNote picks the stamp). Nothing is
   overwritten. Output is only what is safe to share: the PUBLIC key (paste into the installers)
   and the SHA-256 of the pull token (goes in the droplet's /opt/desktop-drop/.env).
   Refuses to run when a private key note already exists, unless -Rotate is given (a rotation
@@ -30,7 +30,6 @@ if ((Get-DropNewestKeyNote 'desktopdrop-privatekey-*.txt') -and -not $Rotate) {
 
 $tz = [TimeZoneInfo]::FindSystemTimeZoneById($(if ($IsLinux -or $IsMacOS) { 'America/New_York' } else { 'Eastern Standard Time' }))
 $now = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::UtcNow, $tz)
-$stamp = $now.ToString('yyyy-MM-dd-HHmm')
 $when = $now.ToString('yyyy-MM-dd HH:mm') + ' ET'
 
 $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider -ArgumentList 3072
@@ -53,8 +52,10 @@ try {
   $tokNote = (@(
     'desktop drop box pull token (Georgetown-mini puller -> drop box pull API)',
     'service: desktopdrop', 'account: pulltoken', "created-et: $when", "token-sha256: $tokenHash", "token: $token", '') -join $nl)
-  $p1 = Add-DropKeyNote $AddKeyNote "desktopdrop-privatekey-$stamp.txt" $privNote
-  $p2 = Add-DropKeyNote $AddKeyNote "desktopdrop-pulltoken-$stamp.txt" $tokNote
+  $prevKey = Get-DropNewestKeyNote 'desktopdrop-privatekey-*.txt'
+  $prevTok = Get-DropNewestKeyNote 'desktopdrop-pulltoken-*.txt'
+  $p1 = Add-DropKeyNote $AddKeyNote 'desktopdrop' 'privatekey' $privNote 'desktop drop box private key (RSA-3072, DDROP1). Never leaves Georgetown-mini.' $(if ($prevKey) { $prevKey.Name } else { '' })
+  $p2 = Add-DropKeyNote $AddKeyNote 'desktopdrop' 'pulltoken' $tokNote 'desktop drop box pull token; droplet keeps only its sha256.' $(if ($prevTok) { $prevTok.Name } else { '' })
   $privXml = $null; $privNote = $null; $token = $null; $tokNote = $null
   [IO.File]::WriteAllText($PublicKeyOut, $pem, (New-Object Text.UTF8Encoding($false)))
 } finally { $rsa.Dispose(); $rng.Dispose() }

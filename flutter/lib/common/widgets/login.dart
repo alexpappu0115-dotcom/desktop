@@ -25,6 +25,8 @@ const kOpSvgList = [
   'auth0',
   'microsoft'
 ];
+const _kSheetWidth = 380.0;
+const _kPillHeight = 50.0;
 const _requestingAccountAuth = 'Requesting account auth';
 const _waitingAccountAuth = 'Waiting account auth';
 
@@ -91,12 +93,216 @@ class _IconOP extends StatelessWidget {
   }
 }
 
+class _AccountPill extends StatelessWidget {
+  final Widget leading;
+  final String label;
+  final VoidCallback? onPressed;
+  final bool filled;
+  final bool busy;
+
+  const _AccountPill({
+    required this.leading,
+    required this.label,
+    required this.onPressed,
+    this.filled = true,
+    this.busy = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null && !busy;
+    final background = filled ? const Color(0xFF3A3A3C) : const Color(0x00000000);
+    return SizedBox(
+      width: _kSheetWidth,
+      height: _kPillHeight,
+      child: Material(
+        color: (enabled || busy) ? background : const Color(0xFF2C2C2E),
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: filled ? const Color(0x24FFFFFF) : const Color(0x33FFFFFF),
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: enabled ? onPressed : null,
+          hoverColor: Colors.white.withOpacity(0.06),
+          splashColor: Colors.white.withOpacity(0.10),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: leading,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 46),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.fade,
+                  softWrap: false,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.41,
+                    color: Colors.white,
+                    height: 1.05,
+                  ),
+                ),
+              ),
+              if (busy)
+                const Padding(
+                  padding: EdgeInsets.only(right: 16),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OrRule extends StatelessWidget {
+  const _OrRule();
+
+  @override
+  Widget build(BuildContext context) {
+    final line = Expanded(
+      child: Container(
+        height: 1,
+        color: Colors.white.withOpacity(0.12),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 18),
+      child: Row(
+        children: [
+          line,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(
+              translate('or'),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: Colors.white.withOpacity(0.45),
+              ),
+            ),
+          ),
+          line,
+        ],
+      ),
+    );
+  }
+}
+
+class _SheetTextField extends StatefulWidget {
+  final TextEditingController controller;
+  final FocusNode? focusNode;
+  final String hint;
+  final bool secret;
+  final String? errorText;
+
+  const _SheetTextField({
+    required this.controller,
+    required this.hint,
+    this.focusNode,
+    this.secret = false,
+    this.errorText,
+  });
+
+  @override
+  State<_SheetTextField> createState() => _SheetTextFieldState();
+}
+
+class _SheetTextFieldState extends State<_SheetTextField> {
+  bool _hidden = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: Colors.white.withOpacity(0.10)),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: widget.controller,
+          focusNode: widget.focusNode,
+          obscureText: widget.secret && _hidden,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+            color: Colors.white,
+          ),
+          cursorColor: Colors.white,
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: widget.hint,
+            hintStyle: TextStyle(
+              color: Colors.white.withOpacity(0.38),
+              fontWeight: FontWeight.w400,
+            ),
+            filled: true,
+            fillColor: const Color(0xFF1C1C1E),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 16,
+            ),
+            border: border,
+            enabledBorder: border,
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Color(0xFF8E8E93)),
+            ),
+            suffixIcon: widget.secret
+                ? IconButton(
+                    onPressed: () => setState(() => _hidden = !_hidden),
+                    icon: Icon(
+                      _hidden
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 18,
+                      color: Colors.white.withOpacity(0.55),
+                    ),
+                  )
+                : null,
+          ),
+        ),
+        if (widget.errorText != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 8),
+            child: Text(
+              widget.errorText!,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 12,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
 class ButtonOP extends StatelessWidget {
   final String op;
   final RxString curOP;
   final String? icon;
-  final Color primaryColor;
-  final double height;
   final Function() onTap;
   final bool Function() canStartAuth;
 
@@ -105,8 +311,6 @@ class ButtonOP extends StatelessWidget {
     required this.op,
     required this.curOP,
     required this.icon,
-    required this.primaryColor,
-    required this.height,
     required this.onTap,
     required this.canStartAuth,
   }) : super(key: key);
@@ -115,78 +319,23 @@ class ButtonOP extends StatelessWidget {
   Widget build(BuildContext context) {
     final branding = _oidcProviderBranding(op);
     final buttonLabel = translate("Continue with {${branding.label}}");
-    if (op.toLowerCase() == 'google') {
-      return SizedBox(
-        height: 52,
-        width: 360,
-        child: Obx(() => OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                backgroundColor: const Color(0xFF2C2C2E),
-                foregroundColor: Colors.white,
-                disabledForegroundColor: Colors.white54,
-                disabledBackgroundColor: const Color(0xFF2C2C2E),
-                side: const BorderSide(color: Color(0xFF5C5C60)),
-                shape: const StadiumBorder(),
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-              ),
-              onPressed: curOP.value == 'rustdesk' || !canStartAuth()
-                  ? null
-                  : onTap,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: _IconOP(
-                      op: branding.iconKey,
-                      icon: icon,
-                      margin: EdgeInsets.zero,
-                      size: 22,
-                    ),
-                  ),
-                  Text(
-                    buttonLabel,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white,
-                    ),
-                  ),
-                ],
-              ),
-            )),
+    final isGoogle = op.toLowerCase() == 'google';
+    return Obx(() {
+      final blocked = curOP.value == 'rustdesk' || !canStartAuth();
+      final mine = curOP.value == op;
+      return _AccountPill(
+        filled: isGoogle,
+        busy: mine,
+        label: buttonLabel,
+        onPressed: blocked || mine ? null : onTap,
+        leading: _IconOP(
+          op: branding.iconKey,
+          icon: icon,
+          margin: EdgeInsets.zero,
+          size: 20,
+        ),
       );
-    }
-    return Row(children: [
-      Container(
-        height: height,
-        width: 200,
-        child: Obx(() => ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: primaryColor,
-            ).copyWith(elevation: ButtonStyleButton.allOrNull(0.0)),
-            onPressed:
-                curOP.value == 'rustdesk' || !canStartAuth() ? null : onTap,
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 30,
-                  child: _IconOP(
-                    op: branding.iconKey,
-                    icon: icon,
-                    margin: EdgeInsets.only(right: 5),
-                  ),
-                ),
-                Expanded(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Center(child: Text(buttonLabel)),
-                  ),
-                ),
-              ],
-            ))),
-      ),
-    ]);
+    });
   }
 }
 
@@ -516,8 +665,6 @@ class _WidgetOPState extends State<WidgetOP> {
           op: widget.config.op,
           curOP: widget.curOP,
           icon: widget.config.icon,
-          primaryColor: str2color(widget.config.op, 0x7f),
-          height: 36,
           canStartAuth: widget.canStartAuth,
           onTap: () async {
             if (!widget.canStartAuth()) {
@@ -653,10 +800,7 @@ class LoginWidgetOP extends StatelessWidget {
                 cancelAuth: cancelAuth,
                 canStartAuth: canStartAuth,
               ),
-              const Divider(
-                indent: 5,
-                endIndent: 5,
-              )
+              const SizedBox(height: 10),
             ])
         .expand((i) => i)
         .toList();
@@ -664,11 +808,10 @@ class LoginWidgetOP extends StatelessWidget {
       children.removeLast();
     }
     return SingleChildScrollView(
-        child: Container(
-            width: ops.any((op) => op.op.toLowerCase() == 'google') ? 360 : 200,
+        child: SizedBox(
+            width: _kSheetWidth,
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: children,
             )));
   }
@@ -697,48 +840,35 @@ class LoginWidgetUserPass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-        padding: EdgeInsets.all(0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            const SizedBox(height: 8.0),
-            DialogTextField(
-                title: translate(DialogTextField.kUsernameTitle),
-                controller: username,
-                focusNode: userFocusNode,
-                prefixIcon: DialogTextField.kUsernameIcon,
-                errorText: usernameMsg),
-            PasswordWidget(
-              controller: pass,
-              autoFocus: false,
-              reRequestFocus: true,
-              errorText: passMsg,
-            ),
-            // NOT use Offstage to wrap LinearProgressIndicator
-            if (isInProgress) const LinearProgressIndicator(),
-            const SizedBox(height: 12.0),
-            FittedBox(
-                child:
-                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Container(
-                height: 38,
-                width: 200,
-                child: Obx(() => ElevatedButton(
-                      child: Text(
-                        translate('Login'),
-                        style: TextStyle(fontSize: 16),
-                      ),
-                      onPressed: curOP.value.isEmpty && !isInProgress
-                          ? () {
-                              onLogin();
-                            }
-                          : null,
-                    )),
-              ),
-            ])),
-          ],
-        ));
+    return Column(
+      children: [
+        _SheetTextField(
+          hint: translate(DialogTextField.kUsernameTitle),
+          controller: username,
+          focusNode: userFocusNode,
+          errorText: usernameMsg,
+        ),
+        const SizedBox(height: 10),
+        _SheetTextField(
+          hint: translate(DialogTextField.kPasswordTitle),
+          controller: pass,
+          secret: true,
+          errorText: passMsg,
+        ),
+        if (isInProgress)
+          const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
+        const SizedBox(height: 14),
+        Obx(() => _AccountPill(
+              filled: false,
+              label: translate('Login'),
+              leading: const SizedBox(width: 20, height: 20),
+              onPressed: curOP.value.isEmpty && !isInProgress ? onLogin : null,
+            )),
+      ],
+    );
   }
 }
 
@@ -769,8 +899,7 @@ Future<bool?> _openLoginDialog() async {
   var username =
       TextEditingController(text: UserModel.getLocalUserInfo()?['name'] ?? '');
   var password = TextEditingController();
-  final userFocusNode = FocusNode()..requestFocus();
-  Timer(Duration(milliseconds: 100), () => userFocusNode..requestFocus());
+  final userFocusNode = FocusNode();
 
   String? usernameMsg;
   String? passwordMsg;
@@ -975,27 +1104,27 @@ Future<bool?> _openLoginDialog() async {
       children: [
         Text(
           translate('Login'),
-        ).marginOnly(top: MyTheme.dialogPadding),
+          style: const TextStyle(
+            fontSize: 28,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.6,
+            height: 1.1,
+          ),
+        ).marginOnly(top: 8, left: 4),
         MouseRegion(
           onEnter: (_) => setState(() => isCloseHovered = true),
           onExit: (_) => setState(() => isCloseHovered = false),
           child: InkWell(
             child: Icon(
-              Icons.close,
-              size: 25,
-              // No need to handle the branch of null.
-              // Because we can ensure the color is not null when debug.
+              Icons.close_rounded,
+              size: 20,
               color: isCloseHovered
                   ? Colors.white
-                  : Theme.of(context)
-                      .textTheme
-                      .titleLarge
-                      ?.color
-                      ?.withOpacity(0.55),
+                  : Colors.white.withOpacity(0.55),
             ),
             onTap: onDialogCancel,
-            hoverColor: Colors.red,
-            borderRadius: BorderRadius.circular(5),
+            hoverColor: Colors.white.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(16),
           ),
         ).marginOnly(top: 10, right: 15),
       ],
@@ -1005,16 +1134,13 @@ Future<bool?> _openLoginDialog() async {
     return CustomAlertDialog(
       title: title,
       titlePadding: titlePadding,
-      contentBoxConstraints: BoxConstraints(minWidth: 400),
+      contentBoxConstraints:
+          const BoxConstraints(minWidth: 420, maxWidth: 460),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           thirdAuthWidget(),
-          const SizedBox(height: 8.0),
-          Text(
-            translate('or'),
-            style: const TextStyle(fontSize: 16),
-          ),
+          const _OrRule(),
           LoginWidgetUserPass(
             username: username,
             pass: password,

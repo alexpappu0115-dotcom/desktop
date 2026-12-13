@@ -1,0 +1,134 @@
+name: iOS
+
+# Builds, tests and packages the iOS app (ios/) on GitHub-hosted macOS runners.
+#
+# The build is unsigned. Signing material (distribution certificate,
+# provisioning profile, App Store Connect API key) will be supplied later
+# from the owner's keys store and must never be committed to this repository.
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref ]]
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test and package (unsigned)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select latest stable Xcode
+        run: |
+          set -euo pipefail
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -n 1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Check the app shows no upstream product names
+        run: |
+          if grep -rniE 'rust ?desk|corten ?desk' . ; then
+            echo "::error::Upstream product names must not appear anywhere in ios/."
+            exit 1
+          fi
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Pick an iPhone simulator
+        id: simulator
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/simulators.json"
+          UDID=$(python3 - "$RUNNER_TEMP/simulators.json" <<'PY'
+          import json, re, sys
+          data = json.load(open(sys.argv[1]))
+          best = None
+          for runtime, devices in data.get("devices", {}).items():
+              match = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not match:
+                  continue
+              version = (int(match.group(1)), int(match.group(2)))
+              if version < (16, 0):
+                  continue
+              for device in devices:
+                  if device.get("isAvailable") and device.get("name", "").startswith("iPhone"):
+                      key = (version, device["name"])
+                      if best is None or key > best[0]:
+                          best = (key, device["udid"])
+              
+          if best is None:
+              sys.exit("No available iPhone simulator with iOS 16 or later")
+          print(f"Selected {best[0][1]} (iOS {best[0][0][0]}.{best[0][0][1]})", file=sys.stderr)
+          print(best[1])
+          PY
+          )
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests
+        run: |
+          set -o pipefail
+          mkdir -p build-output
+          xcodebuild test \
+            -project Desktop.xcodeproj \
+            -scheme Desktop \
+            -destination "id=${{ steps.simulator.outputs.udid ]]" \
+            -resultBundlePath build-output/TestResults.xcresult
+
+      - name: Build unsigned archive for iOS devices
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project Desktop.xcodeproj \
+            -scheme Desktop \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath build-output/desktop.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP=$(find build-output/desktop.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -n 1)
+          test -n "$APP"
+          rm -rf build-output/Payload
+          mkdir -p build-output/Payload
+          cp -R "$APP" build-output/Payload/
+          (cd build-output && zip -qry desktop-unsigned.ipa Payload)
+          ls -lh build-output/desktop-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-unsigned-ipa
+          path: ios/build-output/desktop-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-results
+          path: ios/build-output/TestResults.xcresult
+          if-no-files-found: ignore
+          retention-days: 7

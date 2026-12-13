@@ -661,11 +661,10 @@ jobs:
           # Unpack the MSI (administrative install) and scan what is inside it.
           msi=$(ls ./desktop-out/desktop-generic-*.msi | head -n 1)
           mkdir -p msi-extract
-          if msiexec.exe //a "$(cygpath -w "$msi")" //qn "TARGETDIR=$(cygpath -w "$PWD/msi-extract")"; then
-            python3 .github/scripts/scan-generic.py ./msi-extract
-          else
-            echo "::warning::could not unpack the MSI for scanning; the app folder it is built from was scanned"
-          fi
+          # 7-Zip extracts the MSI contents without installing anything.
+          "/c/Program Files/7-Zip/7z.exe" x -y -omsi-extract "$msi" > /dev/null || { echo "::error::could not unpack the MSI"; exit 1; }
+          test "$(find msi-extract -type f | wc -l)" -gt 5
+          python3 .github/scripts/scan-generic.py ./msi-extract
           echo "Windows generic scan passed"
 
       - name: Upload desktop Windows artifacts

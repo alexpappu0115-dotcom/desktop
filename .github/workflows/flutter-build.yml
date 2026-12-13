@@ -1276,7 +1276,7 @@ jobs:
           fi
           dylib=$(find "$APP" -name 'libdesktop.dylib' -print -quit)
           test -n "$dylib"
-          python3 -c 'import sys,pathlib; data=b"\n".join(pathlib.Path(p).read_bytes() for p in sys.argv[1:]); needles=[b"desktop.alexfromfl.com", b"52155", b"50485", b"PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=", b"http://192.168.1.123:8080"]; missing=[n.decode() for n in needles if n not in data]; print("missing compiled-in server value: "+", ".join(missing)) if missing else print("compiled-in server values present"); [print(e.decode(), e in data) for e in (b"192.168.1.123", b"api-server", b":8080")] if missing else None; [print(("present: " if p in data else "absent: ")+p.decode()) for p in (b"21115", b"21116", b"21117", b"21118", b"21119", b"52154", b"52155", b"50485")]; sys.exit(1 if missing else 0)' "$dylib" "$APP/Contents/MacOS/desktop" "$APP/Contents/MacOS/service"
+          python3 -c 'import sys,pathlib; data=b"\n".join(pathlib.Path(p).read_bytes() for p in sys.argv[1:]); needles=[b"desktop.alexfromfl.com", b"52155", b"50485", b"PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=", b"https://desktopc.alexfromfl.com"]; missing=[n.decode() for n in needles if n not in data]; print("missing compiled-in server value: "+", ".join(missing)) if missing else print("compiled-in server values present"); [print(e.decode(), e in data) for e in (b"192.168.1.123", b"api-server", b":8080")] if missing else None; [print(("present: " if p in data else "absent: ")+p.decode()) for p in (b"21115", b"21116", b"21117", b"21118", b"21119", b"52154", b"52155", b"50485")]; sys.exit(1 if missing else 0)' "$dylib" "$APP/Contents/MacOS/desktop" "$APP/Contents/MacOS/service"
           echo "--- RustDesk/CortenDesk strings in desktop and libdesktop (informational) ---"
           { strings -a "$APP/Contents/MacOS/desktop"; strings -a "$dylib"; strings -a "$APP/Contents/MacOS/service"; } | grep -a -E 'RustDesk|CortenDesk' | sort -u | head -n 40 || true
 
@@ -2448,7 +2448,7 @@ jobs:
             exit 1
           fi
           strings -a /tmp/debcheck/usr/share/desktop/lib/libdesktop.so > /tmp/libdesktop.strings
-          for needle in desktop.alexfromfl.com 52155 50485 'PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=' 'http://192.168.1.123:8080'; do
+          for needle in desktop.alexfromfl.com 52155 50485 'PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=' 'https://desktopc.alexfromfl.com'; do
             if ! grep -F -q "$needle" /tmp/libdesktop.strings; then
               echo "missing compiled-in server value: $needle"
               exit 1

@@ -15,7 +15,7 @@ This tree is a fork of [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk)
 | ID (TCP and UDP) | `desktop.alexfromfl.com:52155` |
 | Relay | `desktop.alexfromfl.com:50485` |
 | NAT test | `52154` (ID port minus 1) |
-| API | `http://192.168.1.123:8080` |
+| API | `https://desktopc.alexfromfl.com` |
 | Key | `PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=` |
 
 ID, Relay, API, and Key are overwrite settings. The client shows them and will not save a change. Do not change the ports unless the server changes too.

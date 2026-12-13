@@ -61,11 +61,13 @@ class _IconOP extends StatelessWidget {
   final String op;
   final String? icon;
   final EdgeInsets margin;
+  final double size;
   const _IconOP(
       {Key? key,
       required this.op,
       required this.icon,
-      this.margin = const EdgeInsets.symmetric(horizontal: 4.0)})
+      this.margin = const EdgeInsets.symmetric(horizontal: 4.0),
+      this.size = 20})
       : super(key: key);
 
   @override
@@ -77,11 +79,13 @@ class _IconOP extends StatelessWidget {
       child: icon == null
           ? SvgPicture.asset(
               'assets/auth-$svgFile.svg',
-              width: 20,
+              width: size,
+              height: size,
             )
           : SvgPicture.string(
               icon!,
-              width: 20,
+              width: size,
+              height: size,
             ),
     );
   }
@@ -111,6 +115,48 @@ class ButtonOP extends StatelessWidget {
   Widget build(BuildContext context) {
     final branding = _oidcProviderBranding(op);
     final buttonLabel = translate("Continue with {${branding.label}}");
+    if (op.toLowerCase() == 'google') {
+      return SizedBox(
+        height: 52,
+        width: 360,
+        child: Obx(() => OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                backgroundColor: const Color(0xFF2C2C2E),
+                foregroundColor: Colors.white,
+                disabledForegroundColor: Colors.white54,
+                disabledBackgroundColor: const Color(0xFF2C2C2E),
+                side: const BorderSide(color: Color(0xFF5C5C60)),
+                shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+              ),
+              onPressed: curOP.value == 'rustdesk' || !canStartAuth()
+                  ? null
+                  : onTap,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _IconOP(
+                      op: branding.iconKey,
+                      icon: icon,
+                      margin: EdgeInsets.zero,
+                      size: 22,
+                    ),
+                  ),
+                  Text(
+                    buttonLabel,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            )),
+      );
+    }
     return Row(children: [
       Container(
         height: height,
@@ -619,7 +665,7 @@ class LoginWidgetOP extends StatelessWidget {
     }
     return SingleChildScrollView(
         child: Container(
-            width: 200,
+            width: ops.any((op) => op.op.toLowerCase() == 'google') ? 360 : 200,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -856,15 +902,49 @@ Future<bool?> _openLoginDialog() async {
       setState(() => isInProgress = false);
     }
 
-    thirdAuthWidget() => Obx(() {
+    Future<void> onOidcLogin(Map<String, dynamic> authBody) async {
+      LoginResponse? resp;
+      try {
+        // access_token is already stored in the rust side.
+        resp = gFFI.userModel.getLoginResponseFromAuthBody(authBody);
+      } catch (e) {
+        debugPrint('Failed to parse oidc login body: "$authBody"');
+      }
+      close(true);
+      if (resp != null) {
+        handleLoginResponse(resp, false, null);
+      }
+    }
+
+    thirdAuthWidget() => LoginWidgetOP(
+          ops: [ConfigOP(op: 'google', icon: null)],
+          curOP: curOP,
+          startAuth: oidcAuth.start,
+          cancelAuth: oidcAuth.cancelCurrent,
+          canStartAuth: oidcAuth.canStart,
+          cbLogin: onOidcLogin,
+        );
+
+    otherAuthWidget() => Obx(() {
           final error = loginOptionsError.value;
           final inProgress = loginOptionsInProgress.value;
-          if (error != null) {
-            return Column(
-              children: [
-                const SizedBox(height: 8.0),
-                // NOT use Offstage to wrap LinearProgressIndicator
-                if (inProgress) const LinearProgressIndicator(),
+          final ops = loginOptions
+              .map((e) => ConfigOP(op: e['name'], icon: e['icon']))
+              .where((e) => e.op.toLowerCase() != 'google')
+              .toList();
+          return Column(
+            children: [
+              if (inProgress) const LinearProgressIndicator(),
+              if (ops.isNotEmpty)
+                LoginWidgetOP(
+                  ops: ops,
+                  curOP: curOP,
+                  startAuth: oidcAuth.start,
+                  cancelAuth: oidcAuth.cancelCurrent,
+                  canStartAuth: oidcAuth.canStart,
+                  cbLogin: onOidcLogin,
+                ),
+              if (error != null) ...[
                 if (!inProgress && error is! RequestException)
                   Text(
                     translate('network_error_tip'),
@@ -885,50 +965,7 @@ Future<bool?> _openLoginDialog() async {
                     textAlign: TextAlign.center,
                   ),
               ],
-            );
-          }
-          return Offstage(
-            offstage: loginOptions.isEmpty,
-            child: Column(
-              children: [
-                const SizedBox(
-                  height: 8.0,
-                ),
-                Center(
-                    child: Text(
-                  translate('or'),
-                  style: TextStyle(fontSize: 16),
-                )),
-                const SizedBox(
-                  height: 8.0,
-                ),
-                LoginWidgetOP(
-                  ops: loginOptions
-                      .map((e) => ConfigOP(op: e['name'], icon: e['icon']))
-                      .toList(),
-                  curOP: curOP,
-                  startAuth: oidcAuth.start,
-                  cancelAuth: oidcAuth.cancelCurrent,
-                  canStartAuth: oidcAuth.canStart,
-                  cbLogin: (Map<String, dynamic> authBody) async {
-                    LoginResponse? resp;
-                    try {
-                      // access_token is already stored in the rust side.
-                      resp =
-                          gFFI.userModel.getLoginResponseFromAuthBody(authBody);
-                    } catch (e) {
-                      debugPrint(
-                          'Failed to parse oidc login body: "$authBody"');
-                    }
-                    close(true);
-
-                    if (resp != null) {
-                      handleLoginResponse(resp, false, null);
-                    }
-                  },
-                ),
-              ],
-            ),
+            ],
           );
         });
 
@@ -972,8 +1009,11 @@ Future<bool?> _openLoginDialog() async {
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const SizedBox(
-            height: 8.0,
+          thirdAuthWidget(),
+          const SizedBox(height: 8.0),
+          Text(
+            translate('or'),
+            style: const TextStyle(fontSize: 16),
           ),
           LoginWidgetUserPass(
             username: username,
@@ -985,7 +1025,7 @@ Future<bool?> _openLoginDialog() async {
             onLogin: onLogin,
             userFocusNode: userFocusNode,
           ),
-          thirdAuthWidget(),
+          otherAuthWidget(),
         ],
       ),
       onCancel: onDialogCancel,

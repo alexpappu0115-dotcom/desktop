@@ -21,7 +21,9 @@ import tempfile
 HARD = [
     b"159.89.36.32",
     b"alexfromfl",
-    b"desktopdrop",
+    # The full drop-box host only: bare "desktopdrop" is a symbol of the desktop_drop plugin
+    # that every build carries, so matching it would flag clean binaries.
+    b"desktopdrop.alexfromfl.com",
     b"desktopcheckin",
     b"desktopc.",
     b"PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=",
@@ -111,7 +113,8 @@ def self_test():
         cases = {
             "ip.bin": b"\x00\x01159.89.36.32\x00",
             "host.bin": "desktop.alexfromfl.com".encode("utf-16-le"),
-            "drop.txt": b"https://desktopdrop.example",
+            "drop.txt": b"https://desktopdrop.alexfromfl.com/upload",
+            "drop16.bin": "desktopdrop.alexfromfl.com".encode("utf-16-le"),
             "key.bin": b"xx PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E= yy",
             "postinst": b"#!/bin/sh\n/usr/share/desktop/files/desktop-setup.sh --package\n",
             "setup.ps1": b"param()\n# unattended access\n",
@@ -123,6 +126,12 @@ def self_test():
             open(f, "wb").write(content)
             n, p = scan([f])
             assert p, f"scanner missed {name}"
+        # The desktop_drop plugin's own symbols must NOT be flagged.
+        for name, content in {"plugin.bin": b"libdesktop_drop_plugin.so DesktopDropPlugin desktop_drop"}.items():
+            f = os.path.join(d, name)
+            open(f, "wb").write(content)
+            n, p = scan([f])
+            assert not p, f"false positive on {name}: {p}"
         print(f"scan self-test ok: clean file passes, {len(cases)} bad fixtures all rejected")
 
 

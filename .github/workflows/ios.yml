@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref ]]
+  group: ios-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -89,7 +89,7 @@ jobs:
           xcodebuild test \
             -project Desktop.xcodeproj \
             -scheme Desktop \
-            -destination "id=${{ steps.simulator.outputs.udid ]]" \
+            -destination "id=${{ steps.simulator.outputs.udid }}" \
             -resultBundlePath build-output/TestResults.xcresult
 
       - name: Build unsigned archive for iOS devices

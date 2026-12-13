@@ -1,5 +1,9 @@
 # RustDesk Guide
 
+## Access, storage, and who may connect
+
+Read [docs/access/ACCESS.md](docs/access/ACCESS.md) before changing login, passwords, tokens, or config files. Account sign-in and machine access are different doors. There is no passkey. The access code is the one-time code or the permanent password.
+
 ## Project Layout
 
 ### Directory Structure

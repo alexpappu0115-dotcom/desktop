@@ -1,0 +1,69 @@
+# XcodeGen spec for the desktop iOS app.
+# Generate the project with: xcodegen generate   (run inside ios/)
+# The generated Desktop.xcodeproj is not committed.
+name: Desktop
+options:
+  bundleIdPrefix: com.platinumtechsolutions
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    # Signing is set up later under the company's Apple Developer account.
+    # No team, certificate or profile belongs in this file.
+    CODE_SIGN_STYLE: Automatic
+targets:
+  DesktopKit:
+    type: framework
+    platform: iOS
+    sources:
+      - path: DesktopKit
+    settings:
+      base:
+        PRODUCT_NAME: DesktopKit
+        PRODUCT_BUNDLE_IDENTIFIER: com.platinumtechsolutions.desktop.kit
+        GENERATE_INFOPLIST_FILE: "YES"
+        SKIP_INSTALL: "YES"
+        DEFINES_MODULE: "YES"
+  Desktop:
+    type: application
+    platform: iOS
+    sources:
+      - path: Desktop
+    dependencies:
+      - target: DesktopKit
+    settings:
+      base:
+        PRODUCT_NAME: desktop
+        PRODUCT_BUNDLE_IDENTIFIER: com.platinumtechsolutions.desktop
+        INFOPLIST_FILE: Desktop/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+  DesktopKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: DesktopKitTests
+    dependencies:
+      - target: DesktopKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.platinumtechsolutions.desktop.kittests
+        GENERATE_INFOPLIST_FILE: "YES"
+schemes:
+  Desktop:
+    build:
+      targets:
+        Desktop: all
+        DesktopKitTests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets:
+        - DesktopKitTests
+    archive:
+      config: Release

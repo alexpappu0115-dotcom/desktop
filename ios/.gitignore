@@ -1,0 +1,5 @@
+Desktop.xcodeproj/
+build-output/
+DerivedData/
+*.xcuserstate
+xcuserdata/

@@ -289,7 +289,19 @@ fn heartbeat_url() -> String {
     if url.is_empty() || crate::is_public(&url) {
         return "".to_owned();
     }
-    format!("{}/api/heartbeat", url)
+    format!("{}/api/heartbeat", checkin_base(&url))
+}
+
+/// Base URL for the two device check-in calls (heartbeat, and sysinfo derived from it).
+/// Only the default console API is swapped for the open check-in host. If the API in effect is
+/// anything else (for example one set by a license in the exe name), check-in follows it, so every
+/// other call (login, address book, audit, ...) keeps using the api-server setting unchanged.
+fn checkin_base(api: &str) -> String {
+    if api.trim_end_matches('/') == config::DESKTOP_API {
+        config::DESKTOP_CHECKIN_API.to_owned()
+    } else {
+        api.to_owned()
+    }
 }
 
 const BLOCKED_CONFIG_OPTIONS: &[&str] = &[
@@ -618,5 +630,35 @@ mod strategy_tests {
             filter_config_options(&mut options);
             assert_eq!(options, expected);
         }
+    }
+}
+
+#[cfg(test)]
+mod checkin_tests {
+    use super::*;
+
+    #[test]
+    fn default_console_api_checks_in_on_the_open_host() {
+        assert_eq!(checkin_base(config::DESKTOP_API), config::DESKTOP_CHECKIN_API);
+        assert_eq!(
+            checkin_base(&format!("{}/", config::DESKTOP_API)),
+            config::DESKTOP_CHECKIN_API
+        );
+    }
+
+    #[test]
+    fn any_other_api_is_left_alone() {
+        assert_eq!(checkin_base("https://example.test"), "https://example.test");
+        assert_eq!(checkin_base("http://10.0.0.5:21114"), "http://10.0.0.5:21114");
+    }
+
+    #[test]
+    fn heartbeat_and_sysinfo_urls_stay_derivable() {
+        let hb = format!("{}/api/heartbeat", checkin_base(config::DESKTOP_API));
+        assert_eq!(hb, "https://desktopcheckin.alexfromfl.com/api/heartbeat");
+        assert_eq!(
+            hb.replace("heartbeat", "sysinfo"),
+            "https://desktopcheckin.alexfromfl.com/api/sysinfo"
+        );
     }
 }

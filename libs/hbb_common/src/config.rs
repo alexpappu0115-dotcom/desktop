@@ -46,6 +46,7 @@ use crate::{
 //   Relay        : DESKTOP_RELAY_HOST:DESKTOP_RELAY_PORT
 //   NAT test     : DESKTOP_ID_PORT - 1   (see increase_port on the ID server)
 //   API          : DESKTOP_API
+//   Check-in     : DESKTOP_CHECKIN_API (heartbeat + sysinfo only)
 //   Key          : DESKTOP_RS_PUB_KEY
 // =============================================================================
 pub const DESKTOP_ID_HOST: &str = "desktop.alexfromfl.com";
@@ -53,6 +54,10 @@ pub const DESKTOP_ID_PORT: i32 = 52155;
 pub const DESKTOP_RELAY_HOST: &str = "desktop.alexfromfl.com";
 pub const DESKTOP_RELAY_PORT: i32 = 50485;
 pub const DESKTOP_API: &str = "https://desktopc.alexfromfl.com";
+// Device check-in (heartbeat and sysinfo only) goes to this host. It reaches the same console but is
+// open without a sign-in for exactly those two POST routes; every other call uses DESKTOP_API.
+// It is used only when the API in effect is DESKTOP_API (see checkin_base in src/hbbs_http/sync.rs).
+pub const DESKTOP_CHECKIN_API: &str = "https://desktopcheckin.alexfromfl.com";
 // Intel macOS release LTO drops this literal: its only other use is the
 // overwrite map, and that link does not keep the bytes. The array is loaded
 // from the macOS entry points below so the address stays in the binary.

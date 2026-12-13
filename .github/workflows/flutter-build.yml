@@ -1040,7 +1040,9 @@ jobs:
             }
           - {
               target: aarch64-apple-darwin,
-              os: macos-15,
+              # macos-15 arm64 jobs sat queued ~15 min and were cancelled with no runner twice
+              # (Dec 13). macos-26 is the same standard arm64 runner class (free on public repos).
+              os: macos-26,
               # extra-build-args: "--disable-flutter-texture-render", # disable this for mac, because we see a lot of users reporting flickering both on arm and x64, and we can not confirm if texture rendering has better performance if htere is no vram, https://github.com/rustdesk/rustdesk/issues/6296
               extra-build-args: "--screencapturekit",
               extra-cargo-features: ",screencapturekit",

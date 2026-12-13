@@ -88,6 +88,41 @@ pub fn desktop_api_pinned() -> &'static str {
     std::hint::black_box(acc);
     std::str::from_utf8(&DESKTOP_API_KEEP).unwrap_or(DESKTOP_API)
 }
+
+// Same treatment for the check-in host: the Intel macOS release link dropped it from the binary.
+#[cfg(target_os = "macos")]
+#[used]
+#[no_mangle]
+pub static DESKTOP_CHECKIN_API_KEEP: [u8; DESKTOP_CHECKIN_API.len()] = {
+    const N: usize = DESKTOP_CHECKIN_API.len();
+    let src = DESKTOP_CHECKIN_API.as_bytes();
+    let mut out = [0u8; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = src[i];
+        i += 1;
+    }
+    out
+};
+
+/// The check-in base URL. On macOS it is read from the kept array so the bytes stay in the binary.
+#[inline(never)]
+pub fn desktop_checkin_api() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        let mut acc = 0u8;
+        let mut i = 0;
+        while i < DESKTOP_CHECKIN_API_KEEP.len() {
+            acc ^= unsafe { std::ptr::read_volatile(DESKTOP_CHECKIN_API_KEEP.as_ptr().add(i)) };
+            i += 1;
+        }
+        std::hint::black_box(acc);
+        if let Ok(s) = std::str::from_utf8(&DESKTOP_CHECKIN_API_KEEP) {
+            return s;
+        }
+    }
+    DESKTOP_CHECKIN_API
+}
 pub const DESKTOP_RS_PUB_KEY: &str = "PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=";
 
 pub const RENDEZVOUS_TIMEOUT: u64 = 12_000;

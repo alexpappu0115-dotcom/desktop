@@ -298,7 +298,7 @@ fn heartbeat_url() -> String {
 /// other call (login, address book, audit, ...) keeps using the api-server setting unchanged.
 fn checkin_base(api: &str) -> String {
     if api.trim_end_matches('/') == config::DESKTOP_API {
-        config::DESKTOP_CHECKIN_API.to_owned()
+        config::desktop_checkin_api().to_owned()
     } else {
         api.to_owned()
     }

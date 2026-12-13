@@ -116,6 +116,7 @@ pub extern "C" fn rustdesk_core_main() -> bool {
     {
         // Release LTO on Intel drops the API address unless a live entry reads it.
         std::hint::black_box(hbb_common::config::desktop_api_pinned());
+        std::hint::black_box(hbb_common::config::desktop_checkin_api());
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {

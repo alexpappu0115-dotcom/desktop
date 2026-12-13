@@ -49,15 +49,36 @@ use crate::{
 //   Check-in     : DESKTOP_CHECKIN_API (heartbeat + sysinfo only)
 //   Key          : DESKTOP_RS_PUB_KEY
 // =============================================================================
+// The "generic" build (DESKTOP_GENERIC set at compile time; see libs/hbb_common/build.rs) ships
+// with no server preset: empty hosts, no API, no key, and nothing locked, so the user enters
+// their own server in Settings > Network. Default ports are the stock self-host ports.
+#[cfg(not(desktop_generic))]
 pub const DESKTOP_ID_HOST: &str = "desktop.alexfromfl.com";
+#[cfg(not(desktop_generic))]
 pub const DESKTOP_ID_PORT: i32 = 52155;
+#[cfg(not(desktop_generic))]
 pub const DESKTOP_RELAY_HOST: &str = "desktop.alexfromfl.com";
+#[cfg(not(desktop_generic))]
 pub const DESKTOP_RELAY_PORT: i32 = 50485;
+#[cfg(not(desktop_generic))]
 pub const DESKTOP_API: &str = "https://desktopc.alexfromfl.com";
+#[cfg(desktop_generic)]
+pub const DESKTOP_ID_HOST: &str = "";
+#[cfg(desktop_generic)]
+pub const DESKTOP_ID_PORT: i32 = 21116;
+#[cfg(desktop_generic)]
+pub const DESKTOP_RELAY_HOST: &str = "";
+#[cfg(desktop_generic)]
+pub const DESKTOP_RELAY_PORT: i32 = 21117;
+#[cfg(desktop_generic)]
+pub const DESKTOP_API: &str = "";
 // Device check-in (heartbeat and sysinfo only) goes to this host. It reaches the same console but is
 // open without a sign-in for exactly those two POST routes; every other call uses DESKTOP_API.
 // It is used only when the API in effect is DESKTOP_API (see checkin_base in src/hbbs_http/sync.rs).
+#[cfg(not(desktop_generic))]
 pub const DESKTOP_CHECKIN_API: &str = "https://desktopcheckin.alexfromfl.com";
+#[cfg(desktop_generic)]
+pub const DESKTOP_CHECKIN_API: &str = "";
 // Intel macOS release LTO drops this literal: its only other use is the
 // overwrite map, and that link does not keep the bytes. The array is loaded
 // from the macOS entry points below so the address stays in the binary.
@@ -123,7 +144,10 @@ pub fn desktop_checkin_api() -> &'static str {
     }
     DESKTOP_CHECKIN_API
 }
+#[cfg(not(desktop_generic))]
 pub const DESKTOP_RS_PUB_KEY: &str = "PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E=";
+#[cfg(desktop_generic)]
+pub const DESKTOP_RS_PUB_KEY: &str = "";
 
 pub const RENDEZVOUS_TIMEOUT: u64 = 12_000;
 pub const CONNECT_TIMEOUT: u64 = 18_000;
@@ -137,9 +161,14 @@ pub const COMPRESS_LEVEL: i32 = 3;
 const SERIAL: i32 = 3;
 const CONFIG_STORE_LOG_INTERVAL: Duration = Duration::from_secs(30);
 
+#[cfg(all(target_os = "macos", not(desktop_generic)))]
+pub const DESKTOP_ORG: &str = "com.alexfromfl";
+#[cfg(all(target_os = "macos", desktop_generic))]
+pub const DESKTOP_ORG: &str = "com.platinumtechsolutions";
+
 #[cfg(target_os = "macos")]
 lazy_static::lazy_static! {
-    pub static ref ORG: RwLock<String> = RwLock::new("com.alexfromfl".to_owned());
+    pub static ref ORG: RwLock<String> = RwLock::new(DESKTOP_ORG.to_owned());
 }
 
 type Size = (i32, i32, i32, i32);
@@ -159,7 +188,10 @@ lazy_static::lazy_static! {
     pub static ref NEW_STORED_PEER_CONFIG: Mutex<HashSet<String>> = Default::default();
     pub static ref DEFAULT_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
     pub static ref OVERWRITE_SETTINGS: RwLock<HashMap<String, String>> = {
-        let mut m = HashMap::new();
+        #[allow(unused_mut)]
+        let mut m: HashMap<String, String> = HashMap::new();
+        #[cfg(not(desktop_generic))]
+        {
         // Locked. Settings cannot save over these (see is_option_can_save).
         m.insert(
             "custom-rendezvous-server".to_owned(),
@@ -180,6 +212,7 @@ lazy_static::lazy_static! {
             }
         });
         m.insert("key".to_owned(), DESKTOP_RS_PUB_KEY.to_owned());
+        }
         RwLock::new(m)
     };
     pub static ref DEFAULT_DISPLAY_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
@@ -2580,6 +2613,11 @@ impl UserDefaultConfig {
             keys::OPTION_VIEW_STYLE => self.get_string(key, "adaptive", vec!["original"]),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             keys::OPTION_VIEW_STYLE => self.get_string(key, "original", vec!["adaptive"]),
+            // Multi-monitor: open a multi-screen host with every screen in one view that matches
+            // the host's arrangement, and show the per-screen buttons in the toolbar. Both default
+            // to on; "N" turns them off.
+            keys::OPTION_ALL_MONITORS_ON_CONNECT => self.get_string(key, "Y", vec!["N"]),
+            keys::OPTION_SHOW_MONITORS_TOOLBAR => self.get_string(key, "Y", vec!["N"]),
             keys::OPTION_SCROLL_STYLE => {
                 self.get_string(key, "scrollauto", vec!["scrolledge", "scrollbar"])
             }
@@ -3056,6 +3094,8 @@ pub mod keys {
     pub const OPTION_I444: &str = "i444";
     pub const OPTION_REVERSE_MOUSE_WHEEL: &str = "reverse_mouse_wheel";
     pub const OPTION_SWAP_LEFT_RIGHT_MOUSE: &str = "swap-left-right-mouse";
+    pub const OPTION_ALL_MONITORS_ON_CONNECT: &str = "all_monitors_on_connect";
+    pub const OPTION_SHOW_MONITORS_TOOLBAR: &str = "show_monitors_toolbar";
     pub const OPTION_DISPLAYS_AS_INDIVIDUAL_WINDOWS: &str = "displays_as_individual_windows";
     pub const OPTION_USE_ALL_MY_DISPLAYS_FOR_THE_REMOTE_SESSION: &str =
         "use_all_my_displays_for_the_remote_session";

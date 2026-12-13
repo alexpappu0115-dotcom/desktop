@@ -1,0 +1,25 @@
+#!/bin/bash
+# Generic package: installs the program and its service. Nothing else is set up.
+
+set -e
+
+if [ "$1" = configure ]; then
+
+	INITSYS=$(ls -al /proc/1/exe | awk -F' ' '{print $NF}' | awk -F'/' '{print $NF}')
+	ln -f -s /usr/share/desktop/desktop /usr/bin/desktop
+
+	if [ "systemd" == "$INITSYS" ]; then
+
+		if [ -e /etc/systemd/system/desktop.service ]; then
+			rm -f /etc/systemd/system/desktop.service /usr/lib/systemd/system/desktop.service /usr/lib/systemd/user/desktop.service >/dev/null  2>&1
+		fi
+		mkdir -p /usr/lib/systemd/system/
+		cp /usr/share/desktop/files/systemd/desktop.service /usr/lib/systemd/system/desktop.service
+		if [ -e /usr/bin/pkill ]; then
+			sed -i "s|pkill|/usr/bin/pkill|g" /usr/lib/systemd/system/desktop.service
+		fi
+		systemctl daemon-reload
+		systemctl enable desktop
+		systemctl start desktop || true
+	fi
+fi

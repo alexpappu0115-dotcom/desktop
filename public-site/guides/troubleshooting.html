@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Troubleshooting - desktop</title><meta name="description" content="Fixes for the most common desktop problems."><link rel="stylesheet" href="../style.css"></head>
+<body><header class="top"><div class="wrap"><a class="brand" href="../index.html">desktop</a><nav><a href="../index.html#download">Download</a><a href="../guides/index.html">Guides</a></nav></div></header>
+<main class="wrap"><article><div class="crumbs"><a href="../index.html">desktop</a> / <a href="index.html">Guides</a></div><h1>Troubleshooting</h1>
+<h2>The status says "Not ready" or never turns to Ready</h2>
+<ul><li>Check that you entered the server details (<a href="server-details.html">Enter your server details</a>). A fresh generic install has none.</li>
+<li>Check the spelling of the server address and that this computer has internet access.</li>
+<li>Check that your server is running and its ports are open: TCP 21115, 21116 and 21117 and UDP 21116 on a default setup.</li></ul>
+<h2>"Key mismatch" or the connection is refused</h2>
+<p>The key in <strong>Settings &rarr; Network &rarr; ID/Relay server</strong> must match your server's public key exactly, on both computers. Copy it again from your server.</p>
+<h2>The remote screen is black, or the keyboard and mouse do nothing</h2>
+<ul><li><strong>Mac:</strong> turn on Screen Recording and Accessibility for desktop in <strong>System Settings &rarr; Privacy &amp; Security</strong>, then quit and reopen desktop (<a href="install-mac.html">Mac install</a>).</li>
+<li><strong>Linux:</strong> someone must be logged in to a graphical desktop. On Wayland, approve the screen-sharing prompt at the computer.</li>
+<li><strong>Windows:</strong> a locked or signed-out PC can only be reached if desktop's service is installed and running. Use the installer, not a portable copy, for computers you reach unattended.</li></ul>
+<h2>My system says the app is from an unidentified or unrecognized developer</h2>
+<p>These builds are not code-signed yet. Follow the install guide for your system: <a href="install-windows.html">Windows</a>, <a href="install-mac.html">Mac</a>, <a href="install-linux.html">Linux</a>.</p>
+<h2 id="checksums">Verifying a download</h2>
+<p>Each file on the <a href="../index.html#download">download page</a> has a SHA256 checksum, and the same list is in <a href="../downloads/SHA256SUMS">SHA256SUMS</a>. To check a file:</p>
+<pre><code>Windows (PowerShell):  Get-FileHash .\FILE -Algorithm SHA256
+macOS:                 shasum -a 256 FILE
+Linux:                 sha256sum FILE</code></pre>
+<p>The result must match the checksum on the page exactly. If it does not, download the file again.</p>
+<h2>Only one of several screens shows</h2>
+<p>See <a href="multi-monitor.html">Multiple monitors</a>: choose <strong>All monitors</strong> in the toolbar.</p></article></main>
+<footer><div class="wrap">desktop is made by Platinum Tech Solutions LLC. This site has no analytics, no cookies and no tracking.<br>The generic builds ship with no server settings; you connect them to your own server. Unsigned builds: your system will ask before it opens them (see the install guides).</div></footer></body></html>

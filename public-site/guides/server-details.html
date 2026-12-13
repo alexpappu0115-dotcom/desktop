@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Enter your server details - desktop</title><meta name="description" content="Point desktop at your own ID/relay server."><link rel="stylesheet" href="../style.css"></head>
+<body><header class="top"><div class="wrap"><a class="brand" href="../index.html">desktop</a><nav><a href="../index.html#download">Download</a><a href="../guides/index.html">Guides</a></nav></div></header>
+<main class="wrap"><article><div class="crumbs"><a href="../index.html">desktop</a> / <a href="index.html">Guides</a></div><h1>Enter your server details</h1>
+<p>The generic desktop builds ship with <strong>no server settings</strong>. Before you can connect, enter the details of the server you use. Your administrator or server provider has these.</p>
+<h2>What you need</h2>
+<table><tr><th>Field</th><th>What it is</th></tr>
+<tr><td>ID server</td><td>The address of your ID (rendezvous) server, for example <code>server.example.com</code>. Add <code>:port</code> only if your server does not use the default port 21116.</td></tr>
+<tr><td>Relay server</td><td>The address of your relay server. Leave it empty if it runs on the same machine as the ID server with default ports.</td></tr>
+<tr><td>API server</td><td>Optional. Only needed if your server has a management console and you want to use it.</td></tr>
+<tr><td>Key</td><td>The server's public key. Copy it exactly from your server. Leave it empty only if your server does not use one.</td></tr></table>
+<h2>Enter them</h2>
+<ol>
+<li>Open desktop and choose <strong>Settings</strong> (the menu next to your ID).</li>
+<li>Go to <strong>Network</strong>. If the settings are greyed out, click <strong>Unlock network settings</strong> and approve the administrator prompt.</li>
+<li>Open <strong>ID/Relay server</strong> and fill in the fields above.</li>
+<li>Click <strong>OK</strong>. The status under your ID should change to <strong>Ready</strong> within a few seconds.</li>
+</ol>
+<p class="note">Do this on both computers: the one you sit at and the one you want to reach. Both must use the same server and key.</p>
+<p>If the status does not turn to Ready, see <a href="troubleshooting.html">Troubleshooting</a>.</p></article></main>
+<footer><div class="wrap">desktop is made by Platinum Tech Solutions LLC. This site has no analytics, no cookies and no tracking.<br>The generic builds ship with no server settings; you connect them to your own server. Unsigned builds: your system will ask before it opens them (see the install guides).</div></footer></body></html>

@@ -1435,7 +1435,19 @@ class FfiModel with ChangeNotifier {
       // After reconnecting, restore the last selected monitor once the canvas is ready.
       // Switching earlier can offset the view if the monitor sizes differ.
       // New monitor windows keep their selection in currentDisplay.
-      final last = lastUserDisplay ?? _pi.currentDisplay;
+      // A host with more than one screen opens with all screens in one view, laid out as on
+      // the host, unless the user turned that off ("all_monitors_on_connect" = N), picks
+      // "individual windows", or chose a screen earlier in this session.
+      final openAllMonitors = lastUserDisplay == null &&
+          !isCache &&
+          connType == ConnType.defaultConn &&
+          _pi.isSupportMultiDisplay &&
+          _pi.displays.length > 1 &&
+          bind.mainGetUserDefaultOption(key: kKeyAllMonitorsOnConnect) != 'N' &&
+          bind.sessionGetDisplaysAsIndividualWindows(sessionId: sessionId) !=
+              'Y';
+      final last = lastUserDisplay ??
+          (openAllMonitors ? kAllDisplayValue : _pi.currentDisplay);
       pendingMonitorRestore = (!isCache &&
               last != currentDisplay &&
               bind.sessionGetUseAllMyDisplaysForTheRemoteSession(

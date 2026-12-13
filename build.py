@@ -775,15 +775,21 @@ def build_flutter_deb(version, features):
         stage_libdrmtap_into_deb(build_libdrmtap_so())
 
     # unattended setup, run by DEBIAN/postinst and kept for an explicit rerun
-    system2(
-        'install -m 755 ../installers/Install-Desktop-linux.sh tmpdeb/usr/share/desktop/files/desktop-setup.sh')
-    system2(
-        'install -m 644 ../res/desktop-autosetup.service ../res/desktop-autosetup.timer ../res/desktop-dropsend.service ../res/desktop-dropsend.timer tmpdeb/usr/share/desktop/files/systemd/')
+    # The generic variant (DESKTOP_GENERIC set) installs the program and its service only: no
+    # setup script, no password or drop-box units, and its own postinst/prerm without them.
+    generic = bool(os.environ.get('DESKTOP_GENERIC'))
+    if not generic:
+        system2(
+            'install -m 755 ../installers/Install-Desktop-linux.sh tmpdeb/usr/share/desktop/files/desktop-setup.sh')
+        system2(
+            'install -m 644 ../res/desktop-autosetup.service ../res/desktop-autosetup.timer ../res/desktop-dropsend.service ../res/desktop-dropsend.timer tmpdeb/usr/share/desktop/files/systemd/')
     system2('mkdir -p tmpdeb/DEBIAN')
     generate_control_file(version)
     if ships_so:
         retarget_control_to_drm_variant()
     system2('cp -a ../res/DEBIAN/* tmpdeb/DEBIAN/')
+    if generic:
+        system2('cp -a ../res/DEBIAN-generic/* tmpdeb/DEBIAN/')
     md5_file_folder("tmpdeb/")
     system2('dpkg-deb -b tmpdeb desktop.deb;')
 

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Install on Linux - desktop</title><meta name="description" content="Install the desktop .deb package on Ubuntu, Debian and other Debian-based systems."><link rel="stylesheet" href="../style.css"></head>
+<body><header class="top"><div class="wrap"><a class="brand" href="../index.html">desktop</a><nav><a href="../index.html#download">Download</a><a href="../guides/index.html">Guides</a></nav></div></header>
+<main class="wrap"><article><div class="crumbs"><a href="../index.html">desktop</a> / <a href="index.html">Guides</a></div><h1>Install on Linux</h1>
+<p>The Linux package is a <strong>.deb</strong> for 64-bit Intel and AMD computers running Ubuntu, Debian, Linux Mint, Pop!_OS or another Debian-based system with systemd.</p>
+<h2>Install</h2>
+<ol>
+<li>Download the <strong>.deb</strong> from the <a href="../index.html#download">download page</a>.</li>
+<li>In a terminal, in the folder you downloaded it to, run (use your file's name):
+<pre><code>sudo apt install ./desktop-VERSION-linux-amd64.deb</code></pre>
+Or double-click the file and install it with your software center.</li>
+<li>Open <strong>desktop</strong> from your applications menu.</li>
+</ol>
+<p>The package installs the program and its background service and starts the service. It does not set a password or change any other setting.</p>
+<h2>Screen sharing notes</h2>
+<ul>
+<li>Sharing a Linux screen needs someone logged in to a graphical desktop (or a login screen showing).</li>
+<li>On <strong>Wayland</strong>, the desktop may ask you once to allow screen sharing. Approve it at the computer. X11 sessions do not ask.</li>
+</ul>
+<h2>Remove</h2>
+<pre><code>sudo apt remove desktop</code></pre>
+<h2>Next</h2>
+<p><a href="server-details.html">Enter your server details</a>, then <a href="connecting.html">connect to a computer</a>.</p></article></main>
+<footer><div class="wrap">desktop is made by Platinum Tech Solutions LLC. This site has no analytics, no cookies and no tracking.<br>The generic builds ship with no server settings; you connect them to your own server. Unsigned builds: your system will ask before it opens them (see the install guides).</div></footer></body></html>

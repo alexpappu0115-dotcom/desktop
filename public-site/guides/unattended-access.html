@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unattended access - desktop</title><meta name="description" content="Set your own permanent password so you can reach a computer nobody is sitting at."><link rel="stylesheet" href="../style.css"></head>
+<body><header class="top"><div class="wrap"><a class="brand" href="../index.html">desktop</a><nav><a href="../index.html#download">Download</a><a href="../guides/index.html">Guides</a></nav></div></header>
+<main class="wrap"><article><div class="crumbs"><a href="../index.html">desktop</a> / <a href="index.html">Guides</a></div><h1>Unattended access</h1>
+<p>Unattended access lets you connect to a computer without anyone clicking Accept on it. desktop does <strong>not</strong> set this up for you in the generic build. You turn it on, and you choose the password.</p>
+<h2>Set it up on the computer you want to reach</h2>
+<ol>
+<li>Make sure desktop's background service runs at startup. The Windows installer and the Linux package set that up; on a Mac, open desktop once and follow its prompts after you have allowed Screen Recording and Accessibility (<a href="install-mac.html">Mac install</a>).</li>
+<li>Open desktop and go to <strong>Settings &rarr; Security</strong>. Unlock the settings if they are greyed out.</li>
+<li>Under the password options, choose <strong>Use permanent password</strong>.</li>
+<li>Click <strong>Set permanent password</strong> and enter a long password of your own. Use a unique password you do not use anywhere else, ideally 16 characters or more from a password manager.</li>
+<li>If you want it to accept only the password and never need a click, set <strong>Accept sessions via</strong> to <strong>Password</strong>.</li>
+</ol>
+<h2>Connect</h2>
+<p>From another computer, enter this computer's ID and the permanent password as described in <a href="connecting.html">Connect to a computer</a>.</p>
+<h2>Keep it safe</h2>
+<ul><li>Anyone who has the ID and the password can control the computer. Store the password in a password manager, never in an email or chat.</li>
+<li>To change it, repeat the steps above. To switch unattended access off, set the verification method back to <strong>Use one-time password</strong>.</li>
+<li>Lock your screen or sign out when you leave, if you do not want a session to see your open work.</li></ul></article></main>
+<footer><div class="wrap">desktop is made by Platinum Tech Solutions LLC. This site has no analytics, no cookies and no tracking.<br>The generic builds ship with no server settings; you connect them to your own server. Unsigned builds: your system will ask before it opens them (see the install guides).</div></footer></body></html>

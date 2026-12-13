@@ -61,9 +61,16 @@ def is_script_like(path, head):
     return head.startswith(b"#!")
 
 
+def is_build_source(path):
+    # res/msi holds the MSI build sources. Their file names (RustDesk.wxs) and the build
+    # folder path written into them (../../rustdesk) never ship, so the upstream-name check
+    # skips them. The server/host/key checks still apply, and the built MSI is scanned unpacked.
+    return "/res/msi/" in ("/" + path.replace("\\", "/"))
+
+
 def scan_file(path, problems):
     name = os.path.basename(path)
-    if BRAND_NAME_RE.search(name):
+    if BRAND_NAME_RE.search(name) and not is_build_source(path):
         problems.append(f"{path}: file name carries an upstream product name")
     try:
         with open(path, "rb") as f:
@@ -78,7 +85,7 @@ def scan_file(path, problems):
         m = SETUP_RE.search(data)
         if m:
             problems.append(f"{path}: setup/unattended/password code: {m.group(0).decode('latin1')!r}")
-        if len(data) < SKIP_SIZE_BRAND:
+        if len(data) < SKIP_SIZE_BRAND and not is_build_source(path):
             m = BRAND_RE.search(data)
             if m:
                 problems.append(f"{path}: upstream product name in text: {m.group(0).decode('latin1')!r}")

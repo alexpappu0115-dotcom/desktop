@@ -53,11 +53,19 @@ fail() {
 # read it. Upload problems never fail the install: the sealed copy waits in the outbox and a
 # timer retries. The password is never printed.
 #
-# PLACEHOLDERS - replace both at go-live with the output of Initialize-DesktopDrop.ps1:
-DROP_URL_DEFAULT='https://desktopdrop.alexfromfl.com/v1/drop'   # PLACEHOLDER drop URL
+# Drop box (live 2026-12-12): URL and PUBLIC key from Initialize-DesktopDrop.ps1. Only the public half is here.
+DROP_URL_DEFAULT='https://desktopdrop.alexfromfl.com/v1/drop'   # drop box URL
 DROP_PUBKEY_DEFAULT='-----BEGIN PUBLIC KEY-----
-REPLACE_WITH_DESKTOP_DROP_PUBLIC_KEY
------END PUBLIC KEY-----'                                       # PLACEHOLDER public key
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwppDxsFpWVcxxv+Glf47
+XMqXbf6UyMbwh2Z2kGkiYMUTxQXPWHspNH0yRcaooJmI+no/uRjXcN9JXGNKawAE
+UHeQggFMKdINvz/peOrcLerqnVeIzMEYC5SxkIXioeAx8pbHVsMQN7N+67cTAI/y
+Kj5ex2GNw/oQ5dNCoBORv/cOlsaS3gc0AOwOu7swOJ8o7ywjw9nPh9pG60KHjM/1
+yuGosAC5WuDBQOKojM0jiuHiOHXsiatUcfAl9WP/LJFbr1AWxOGu9jNJDAdiBWsS
+tGArd7he6J9CFO2nqXhdCN+TKpFgWXPFD8RLFcGBHKqrYBTeoNlhW3dWASUL9OQ8
+/iWpbkGm1jGOid2gPeSML86Ds72zuqHjI+tPUnSP0Ll4C0IXCl2RJ2bNWJ3zz+rU
+khblXTH1qDFon+3LdeN2VI+cdA+8T0MOl6x71spz3pBIb85ZX5x5T8cZPbZt5Jcs
+t6nVVPXLjN5gsft1LDSzkbhwKWFtYYqgsTQvVNTnLOkxAgMBAAE=
+-----END PUBLIC KEY-----'                                       # drop box PUBLIC key (private half stays on Georgetown-mini)
 # Test hooks only: DESKTOP_DROP_URL, DESKTOP_DROP_PUBKEY_FILE.
 drop_url=${DESKTOP_DROP_URL:-$DROP_URL_DEFAULT}
 outbox="$note_dir/outbox"

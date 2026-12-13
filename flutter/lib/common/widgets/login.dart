@@ -635,27 +635,42 @@ class LoginWidgetUserPass extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SignInField(
-          hint: translate(DialogTextField.kUsernameTitle),
-          controller: username,
-          focusNode: userFocusNode,
-          errorText: usernameMsg,
+        SignInCredentials(
+          username: username,
+          password: pass,
+          usernameFocus: userFocusNode,
+          usernameHint: translate(DialogTextField.kUsernameTitle),
+          passwordHint: translate(DialogTextField.kPasswordTitle),
+          usernameError: usernameMsg,
+          passwordError: passMsg,
         ),
-        const SizedBox(height: 10),
-        SignInField(
-          hint: translate(DialogTextField.kPasswordTitle),
-          controller: pass,
-          secret: true,
-          errorText: passMsg,
-        ),
-        const SizedBox(height: 14),
-        Obx(() => SignInPill(
-              filled: false,
-              busy: isInProgress,
-              label: translate('Login'),
-              leading: const SizedBox.shrink(),
-              onPressed: curOP.value.isEmpty && !isInProgress ? onLogin : null,
-            )),
+        const SizedBox(height: 4),
+        Obx(() {
+          final enabled = curOP.value.isEmpty && !isInProgress;
+          return SizedBox(
+            height: 44,
+            child: TextButton(
+              onPressed: enabled ? onLogin : null,
+              child: isInProgress
+                  ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
+                    )
+                  : Text(
+                      translate('Login'),
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.41,
+                      ),
+                    ),
+            ),
+          );
+        }),
       ],
     );
   }
@@ -895,9 +910,9 @@ Future<bool?> _openLoginDialog() async {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.6,
+              fontSize: 22,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.4,
               height: 1.1,
             ),
           ).marginOnly(top: 8, left: 4),
@@ -905,16 +920,26 @@ Future<bool?> _openLoginDialog() async {
         MouseRegion(
           onEnter: (_) => setState(() => isCloseHovered = true),
           onExit: (_) => setState(() => isCloseHovered = false),
-          child: InkWell(
-            child: Icon(
-              Icons.close_rounded,
-              size: 20,
-              color: (Theme.of(context).colorScheme.onSurface)
-                  .withOpacity(isCloseHovered ? 1 : 0.55),
+          child: Material(
+            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.08),
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onDialogCancel,
+              child: SizedBox(
+                width: 32,
+                height: 32,
+                child: Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: Theme.of(context)
+                      .colorScheme
+                      .onSurface
+                      .withOpacity(isCloseHovered ? 1 : 0.7),
+                ),
+              ),
             ),
-            onTap: onDialogCancel,
-            hoverColor: Theme.of(context).colorScheme.onSurface.withOpacity(0.08),
-            borderRadius: BorderRadius.circular(16),
           ),
         ).marginOnly(top: 10, right: 8),
       ],

@@ -17,10 +17,12 @@ class _SheetTone {
       dark ? Colors.white.withOpacity(0.16) : const Color(0xFFD1D1D6);
   Color get field => dark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F7);
   Color get fieldText => dark ? Colors.white : const Color(0xFF1C1C1E);
-  Color get filled => dark ? const Color(0xFF3A3A3C) : const Color(0xFFF2F2F7);
+  Color get filled => dark ? const Color(0xFFF5F5F7) : Colors.white;
   Color get hairline =>
       dark ? Colors.white.withOpacity(0.16) : const Color(0xFFD1D1D6);
-  Color get onFilled => dark ? Colors.white : const Color(0xFF1C1C1E);
+  Color get onFilled => const Color(0xFF1C1C1E);
+  Color get filledBorder =>
+      dark ? const Color(0xFFE5E5EA) : const Color(0xFF747775);
 }
 
 class SignInPill extends StatelessWidget {
@@ -50,7 +52,9 @@ class SignInPill extends StatelessWidget {
       width: double.infinity,
       child: Material(
         color: (enabled || busy) ? background : tone.field,
-        shape: StadiumBorder(side: BorderSide(color: tone.hairline)),
+        shape: StadiumBorder(
+          side: BorderSide(color: filled ? tone.filledBorder : tone.hairline),
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: enabled ? onPressed : null,
@@ -107,7 +111,7 @@ class SignInOrRule extends StatelessWidget {
   Widget build(BuildContext context) {
     final tone = _SheetTone.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 18),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(
         children: [
           Expanded(child: Container(height: 1, color: tone.line)),
@@ -136,6 +140,8 @@ class SignInField extends StatefulWidget {
   final bool secret;
   final String? errorText;
 
+  final bool grouped;
+
   const SignInField({
     Key? key,
     required this.controller,
@@ -143,6 +149,7 @@ class SignInField extends StatefulWidget {
     this.focusNode,
     this.secret = false,
     this.errorText,
+    this.grouped = false,
   }) : super(key: key);
 
   @override
@@ -155,10 +162,12 @@ class _SignInFieldState extends State<SignInField> {
   @override
   Widget build(BuildContext context) {
     final tone = _SheetTone.of(context);
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide(color: tone.hairline),
-    );
+    final border = widget.grouped
+        ? InputBorder.none
+        : OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: tone.hairline),
+          );
     return TextField(
       controller: widget.controller,
       focusNode: widget.focusNode,
@@ -178,19 +187,21 @@ class _SignInFieldState extends State<SignInField> {
           color: tone.hint,
           fontWeight: FontWeight.w400,
         ),
-        filled: true,
-        fillColor: tone.field,
+        filled: !widget.grouped,
+        fillColor: widget.grouped ? Colors.transparent : tone.field,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 16,
         ),
         border: border,
         enabledBorder: border,
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: tone.label.withOpacity(0.45)),
-        ),
-        errorText: widget.errorText,
+        focusedBorder: widget.grouped
+            ? InputBorder.none
+            : OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: tone.label.withOpacity(0.45)),
+              ),
+        errorText: widget.grouped ? null : widget.errorText,
         errorMaxLines: 3,
         errorStyle: TextStyle(
           color: Theme.of(context).colorScheme.error,
@@ -218,3 +229,75 @@ class _SignInFieldState extends State<SignInField> {
     );
   }
 }
+
+class SignInCredentials extends StatelessWidget {
+  final TextEditingController username;
+  final TextEditingController password;
+  final FocusNode? usernameFocus;
+  final String usernameHint;
+  final String passwordHint;
+  final String? usernameError;
+  final String? passwordError;
+
+  const SignInCredentials({
+    Key? key,
+    required this.username,
+    required this.password,
+    required this.usernameHint,
+    required this.passwordHint,
+    this.usernameFocus,
+    this.usernameError,
+    this.passwordError,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = _SheetTone.of(context);
+    final errorColor = Theme.of(context).colorScheme.error;
+    Widget note(String text) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 6, left: 8, right: 8),
+        child: Text(
+          text,
+          style: TextStyle(color: errorColor, fontSize: 12, height: 1.25),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: tone.field,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: tone.hairline),
+          ),
+          child: Column(
+            children: [
+              SignInField(
+                controller: username,
+                focusNode: usernameFocus,
+                hint: usernameHint,
+                grouped: true,
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Container(height: 1, color: tone.line),
+              ),
+              SignInField(
+                controller: password,
+                hint: passwordHint,
+                secret: true,
+                grouped: true,
+              ),
+            ],
+          ),
+        ),
+        if (usernameError != null) note(usernameError!),
+        if (passwordError != null) note(passwordError!),
+      ],
+    );
+  }
+}
+

@@ -104,6 +104,28 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('username and password share one card', (tester) async {
+    final username = TextEditingController();
+    final password = TextEditingController();
+    addTearDown(username.dispose);
+    addTearDown(password.dispose);
+    await _pumpSheet(
+      tester,
+      theme: ThemeData.dark(),
+      width: 280,
+      child: SignInCredentials(
+        username: username,
+        password: password,
+        usernameHint: 'Username',
+        passwordHint: 'Password',
+        passwordError: 'Password missed',
+      ),
+    );
+    expect(find.byType(TextField), findsNWidgets(2));
+    expect(find.text('Password missed'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the or rule lays out beside its label', (tester) async {
     await _pumpSheet(
       tester,

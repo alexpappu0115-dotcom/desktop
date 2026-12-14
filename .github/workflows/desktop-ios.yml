@@ -343,6 +343,8 @@ jobs:
           cp "$SODIUM_A" "$RUNNER_TEMP/sodium-sim/"
           python3 res/ios/retag_for_simulator.py "$RUNNER_TEMP/sodium-sim"
           export SODIUM_LIB_DIR="$RUNNER_TEMP/sodium-sim"
+          # bindgen hands clang the Rust triple aarch64-apple-ios-sim, which clang rejects; give it clang's name.
+          export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim="--target=arm64-apple-ios15.0-simulator"
           # hwcodec (FFmpeg) is left out of the simulator test build only; the device build has it.
           cargo build --locked --features flutter --release --target aarch64-apple-ios-sim --lib
           # The Xcode project links target/aarch64-apple-ios/release/liblibrustdesk.a.

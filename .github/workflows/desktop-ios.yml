@@ -1,0 +1,545 @@
+name: desktop iOS app
+
+# iPhone and iPad app (Flutter client in flutter/, native library from src/).
+# Free GitHub-hosted macOS runners only (this repository is public, so they are not billed).
+#
+#   check-sources   brand, bundle ID and server checks on the iOS sources
+#   bridge          Dart <-> Rust bridge files (shared bridge.yml)
+#   native-deps     vcpkg libraries for arm64 iOS
+#   device          release build for iPhone and iPad, unsigned IPA, checks on the built app
+#   simulator       iPhone and iPad Simulator: launch smoke test, screenshots, server prefill test
+#   signing-gate    says whether the four App Store Connect secrets exist
+#   testflight      signed archive and TestFlight upload; skipped until the secrets exist
+#
+# Secrets used only by the testflight job (never printed, never committed):
+#   APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID,
+#   APP_STORE_CONNECT_KEY_P8 (base64 of the .p8 file), APPLE_TEAM_ID
+
+on:
+  push:
+    branches:
+      - feature/ios-app
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: "Upload to TestFlight (only runs when the signing secrets exist)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-ios-app-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: "3.44.9"
+  RUST_VERSION: "1.81"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
+  IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+  BUNDLE_ID: "com.alexfromfl.desktop"
+  APP_VERSION: "1.5.3"
+  ID_SERVER: "desktop.alexfromfl.com:52155"
+  RELAY_SERVER: "desktop.alexfromfl.com:50485"
+  SERVER_KEY: "PuQcnRCgdPiztMhPdipuEeWkySwxwTp895rcW2S8V4E="
+
+jobs:
+  check-sources:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Brand, bundle ID and server checks
+        run: |
+          set -euo pipefail
+          fail=0
+          if grep -n -i -E 'rust ?desk|corten ?desk|carriez|flutterHbb|purslane' \
+              flutter/ios/Runner/Info.plist flutter/ios/Runner/Runner.entitlements \
+              flutter/ios/exportOptions.plist flutter/ios/Runner/Base.lproj/*.storyboard \
+              flutter/ios/Runner.xcodeproj/project.pbxproj | grep -v -E 'liblibrustdesk\.a|librustdesk'; then
+            echo "::error::upstream names in the iOS app sources"; fail=1
+          fi
+          n=$(grep -c "PRODUCT_BUNDLE_IDENTIFIER = ${BUNDLE_ID};" flutter/ios/Runner.xcodeproj/project.pbxproj)
+          [ "$n" = 3 ] || { echo "::error::bundle ID is not ${BUNDLE_ID} in all 3 configurations"; fail=1; }
+          python3 - <<'PY'
+          import plistlib, sys
+          d = plistlib.load(open('flutter/ios/Runner/Info.plist', 'rb'))
+          bad = []
+          if d.get('CFBundleDisplayName') != 'desktop': bad.append('CFBundleDisplayName')
+          if d.get('CFBundleName') != 'desktop': bad.append('CFBundleName')
+          for k in ['NSCameraUsageDescription', 'NSPhotoLibraryUsageDescription', 'NSPhotoLibraryAddUsageDescription',
+                    'NSMicrophoneUsageDescription', 'NSLocalNetworkUsageDescription', 'NSAppleMusicUsageDescription']:
+              if not d.get(k): bad.append(k)
+          if len(d.get('UISupportedInterfaceOrientations~ipad', [])) != 4: bad.append('iPad orientations')
+          if bad:
+              print('::error::Info.plist: ' + ', '.join(bad)); sys.exit(1)
+          print('Info.plist ok')
+          PY
+          for s in 'DESKTOP_ID_HOST: &str = "desktop.alexfromfl.com"' 'DESKTOP_ID_PORT: i32 = 52155' \
+                   'DESKTOP_RELAY_PORT: i32 = 50485' "DESKTOP_RS_PUB_KEY: &str = \"${SERVER_KEY}\""; do
+            grep -qF "$s" libs/hbb_common/src/config.rs || { echo "::error::config.rs is missing: $s"; fail=1; }
+          done
+          exit $fail
+
+  bridge:
+    uses: ./.github/workflows/bridge.yml
+
+  native-deps:
+    runs-on: macos-latest
+    timeout-minutes: 150
+    steps:
+      - name: Export GitHub Actions cache environment variables
+        uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
+        with:
+          script: |
+            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Select newest stable Xcode
+        run: |
+          set -euo pipefail
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -n 1)
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install build tools
+        run: brew install nasm yasm
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: false
+
+      - name: Build vcpkg libraries for arm64 iOS
+        shell: bash
+        run: |
+          if ! "$VCPKG_ROOT/vcpkg" install --triplet arm64-ios --x-install-root="$VCPKG_ROOT/installed"; then
+            find "$VCPKG_ROOT/buildtrees" -name "*.log" -newer vcpkg.json | while read -r f; do
+              echo "::group::$f"; tail -n 200 "$f"; echo "::endgroup::"
+            done
+            exit 1
+          fi
+          tar -C "$VCPKG_ROOT/installed" -czf "$RUNNER_TEMP/vcpkg-arm64-ios.tar.gz" arm64-ios
+          ls -lh "$RUNNER_TEMP/vcpkg-arm64-ios.tar.gz"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vcpkg-arm64-ios
+          path: ${{ runner.temp }}/vcpkg-arm64-ios.tar.gz
+          retention-days: 7
+
+  device:
+    needs: [check-sources, bridge, native-deps]
+    runs-on: macos-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Select newest stable Xcode
+        run: |
+          set -euo pipefail
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -n 1)
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Patch sources for Flutter 3.44
+        run: |
+          brew install gnu-sed
+          export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+          bash .github/patches/apply_flutter_3.44_source_patches.sh
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-ios
+          components: "rustfmt"
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: desktop-ios-device
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact-flutter-3.44
+          path: ./
+
+      - name: Restore vcpkg libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: vcpkg-arm64-ios
+          path: ${{ runner.temp }}
+
+      - name: Build the native library (arm64 iOS)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vcpkg/installed"
+          tar -C "$RUNNER_TEMP/vcpkg/installed" -xzf "$RUNNER_TEMP/vcpkg-arm64-ios.tar.gz"
+          export VCPKG_ROOT="$RUNNER_TEMP/vcpkg"
+          export VCPKG_INSTALLED_ROOT="$RUNNER_TEMP/vcpkg/installed"
+          cargo build --locked --features flutter,hwcodec --release --target aarch64-apple-ios --lib
+          ls -lh target/aarch64-apple-ios/release/liblibrustdesk.a
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-lib-aarch64-apple-ios
+          path: target/aarch64-apple-ios/release/liblibrustdesk.a
+          retention-days: 14
+
+      - name: Build the app (release, unsigned)
+        working-directory: flutter
+        run: |
+          set -euo pipefail
+          rm -f ios/Podfile.lock
+          flutter build ipa --release --no-codesign --build-name "$APP_VERSION" --build-number "$GITHUB_RUN_NUMBER"
+          ls build/ios/archive
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP=$(find flutter/build/ios/archive/Runner.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -n 1)
+          test -d "$APP"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry desktop-ios-unsigned.ipa Payload)
+          ls -lh "$RUNNER_TEMP/ipa/desktop-ios-unsigned.ipa"
+          echo "APP_PATH=$APP" >> "$GITHUB_ENV"
+
+      - name: Check the built app (names, bundle ID, devices, server)
+        run: |
+          set -euo pipefail
+          INFO="$APP_PATH/Info.plist"
+          pb() { /usr/libexec/PlistBuddy -c "Print :$1" "$INFO"; }
+          fail=0
+          [ "$(pb CFBundleIdentifier)" = "$BUNDLE_ID" ] || { echo "::error::bundle id $(pb CFBundleIdentifier)"; fail=1; }
+          [ "$(pb CFBundleDisplayName)" = "desktop" ] || { echo "::error::display name"; fail=1; }
+          [ "$(pb CFBundleName)" = "desktop" ] || { echo "::error::bundle name"; fail=1; }
+          echo "MinimumOSVersion $(pb MinimumOSVersion)"
+          pb UIDeviceFamily | grep -q 1 && pb UIDeviceFamily | grep -q 2 || { echo "::error::not universal (iPhone and iPad)"; fail=1; }
+          plutil -convert xml1 -o "$RUNNER_TEMP/Info.xml" "$INFO"
+          if grep -i -E 'rust ?desk|corten ?desk|carriez|purslane' "$RUNNER_TEMP/Info.xml"; then echo "::error::upstream name in Info.plist"; fail=1; fi
+          if find "$APP_PATH" | grep -i -E 'rust ?desk|corten ?desk|carriez'; then echo "::error::upstream name in a file name inside the app"; fail=1; fi
+          BIN="$APP_PATH/$(pb CFBundleExecutable)"
+          lipo -archs "$BIN"
+          strings -a "$BIN" > "$RUNNER_TEMP/strings.txt"
+          for s in desktop.alexfromfl.com "$SERVER_KEY"; do
+            grep -qF "$s" "$RUNNER_TEMP/strings.txt" || { echo "::error::built app is missing the server value $s"; fail=1; }
+          done
+          # Sentences shown to users go through translate(), which swaps the upstream name for "desktop".
+          echo "--- upstream name in compiled strings (informational) ---"
+          grep -E 'RustDesk|CortenDesk' "$RUNNER_TEMP/strings.txt" | sort -u | head -n 40 || true
+          exit $fail
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-ios-unsigned-ipa
+          path: ${{ runner.temp }}/ipa/desktop-ios-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+  simulator:
+    needs: [check-sources, bridge, native-deps]
+    runs-on: macos-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Select newest stable Xcode
+        run: |
+          set -euo pipefail
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -n 1)
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Patch sources for Flutter 3.44
+        run: |
+          brew install gnu-sed
+          export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+          bash .github/patches/apply_flutter_3.44_source_patches.sh
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-ios-sim
+          components: "rustfmt"
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: desktop-ios-sim
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact-flutter-3.44
+          path: ./
+
+      - name: Restore vcpkg libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: vcpkg-arm64-ios
+          path: ${{ runner.temp }}
+
+      - name: Build the native library (arm64 iOS Simulator)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vcpkg/installed"
+          tar -C "$RUNNER_TEMP/vcpkg/installed" -xzf "$RUNNER_TEMP/vcpkg-arm64-ios.tar.gz"
+          python3 res/ios/retag_for_simulator.py "$RUNNER_TEMP/vcpkg/installed/arm64-ios/lib"
+          export VCPKG_ROOT="$RUNNER_TEMP/vcpkg"
+          export VCPKG_INSTALLED_ROOT="$RUNNER_TEMP/vcpkg/installed"
+          # hwcodec (FFmpeg) is left out of the simulator test build only; the device build has it.
+          cargo build --locked --features flutter --release --target aarch64-apple-ios-sim --lib
+          # The Xcode project links target/aarch64-apple-ios/release/liblibrustdesk.a.
+          mkdir -p target/aarch64-apple-ios/release
+          cp target/aarch64-apple-ios-sim/release/liblibrustdesk.a target/aarch64-apple-ios/release/
+
+      - name: Build the app for the Simulator
+        working-directory: flutter
+        run: |
+          set -euo pipefail
+          rm -f ios/Podfile.lock
+          flutter build ios --simulator --debug --build-name "$APP_VERSION" --build-number "$GITHUB_RUN_NUMBER"
+          ls -d build/ios/iphonesimulator/*.app
+
+      - name: Pick an iPhone and an iPad simulator
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/sims.json"
+          python3 - "$RUNNER_TEMP/sims.json" >> "$GITHUB_ENV" <<'PY'
+          import json, re, sys
+          data = json.load(open(sys.argv[1]))
+          best = {}
+          for runtime, devices in data["devices"].items():
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not m: continue
+              ver = (int(m.group(1)), int(m.group(2)))
+              for d in devices:
+                  if not d.get("isAvailable"): continue
+                  kind = "IPHONE" if d["name"].startswith("iPhone") else "IPAD" if d["name"].startswith("iPad") else None
+                  if not kind: continue
+                  pro = 1 if "Pro" in d["name"] else 0
+                  key = (ver, pro, d["name"])
+                  if kind not in best or key > best[kind][0]:
+                      best[kind] = (key, d["udid"])
+          for kind in ("IPHONE", "IPAD"):
+              if kind not in best: sys.exit(f"no {kind} simulator")
+              (ver, _, name), udid = best[kind]
+              print(f"{kind}_UDID={udid}")
+              print(f"{kind}_NAME={name} (iOS {ver[0]}.{ver[1]})")
+          PY
+          grep -E '_(UDID|NAME)=' "$GITHUB_ENV" | tail -n 4
+
+      - name: Launch smoke test and screenshots
+        run: |
+          set -euo pipefail
+          APP=$(ls -d flutter/build/ios/iphonesimulator/*.app | head -n 1)
+          mkdir -p "$RUNNER_TEMP/shots"
+          for kind in IPHONE IPAD; do
+            udid_var="${kind}_UDID"; name_var="${kind}_NAME"
+            UDID="${!udid_var}"; NAME="${!name_var}"
+            tag=$(echo "$kind" | tr 'A-Z' 'a-z')
+            echo "::group::$tag: $NAME"
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+            xcrun simctl install "$UDID" "$APP"
+            xcrun simctl launch "$UDID" "$BUNDLE_ID"
+            sleep 30
+            if ! xcrun simctl spawn "$UDID" launchctl list | grep -q "UIKitApplication:${BUNDLE_ID}"; then
+              echo "::error::$tag: app is not running 30 s after launch"
+              ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head || true
+              exit 1
+            fi
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/${tag}-launch.png"
+            sleep 15
+            xcrun simctl spawn "$UDID" launchctl list | grep -q "UIKitApplication:${BUNDLE_ID}" || { echo "::error::$tag: app quit after launch"; exit 1; }
+            xcrun simctl terminate "$UDID" "$BUNDLE_ID" || true
+            echo "$tag launch ok on $NAME"
+            echo "::endgroup::"
+          done
+
+      - name: Server prefill test (iPhone and iPad)
+        working-directory: flutter
+        run: |
+          set -uo pipefail
+          status=0
+          for kind in IPHONE IPAD; do
+            udid_var="${kind}_UDID"; UDID="${!udid_var}"
+            tag=$(echo "$kind" | tr 'A-Z' 'a-z')
+            log="$RUNNER_TEMP/prefill-$tag.log"
+            : > "$log"
+            flutter test integration_test/server_prefill_test.dart -d "$UDID" > "$log" 2>&1 &
+            pid=$!
+            taken=""
+            while kill -0 "$pid" 2>/dev/null; do
+              for name in $(grep -o 'DESKTOP_SHOT [a-z-]*' "$log" | awk '{print $2}'); do
+                case " $taken " in *" $name "*) ;; *)
+                  sleep 2
+                  xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/${tag}-${name}.png" || true
+                  taken="$taken $name";;
+                esac
+              done
+              sleep 1
+            done
+            wait "$pid"; rc=$?
+            echo "::group::prefill test log ($tag)"; cat "$log"; echo "::endgroup::"
+            grep -q DESKTOP_PREFILL_OK "$log" && echo "$tag: server values prefilled and locked" || { echo "::error::$tag: prefill check failed"; status=1; }
+            grep -q DESKTOP_DIALOG_OK "$log" && echo "$tag: ID/Relay Server screen shows the values" || { echo "::error::$tag: server settings screen check failed"; status=1; }
+            [ $rc = 0 ] || status=1
+          done
+          exit $status
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-ios-simulator-screenshots
+          path: ${{ runner.temp }}/shots/
+          if-no-files-found: warn
+          retention-days: 30
+
+  signing-gate:
+    runs-on: ubuntu-22.04
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WANT: ${{ github.event_name == 'push' || inputs.testflight }}
+        run: |
+          if [ -n "$KEY_ID" ] && [ -n "$ISSUER_ID" ] && [ -n "$KEY_P8" ] && [ -n "$TEAM_ID" ] && [ "$WANT" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets found: the TestFlight upload will run."
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::TestFlight upload skipped: APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_KEY_P8 and APPLE_TEAM_ID are not all set (or the upload was turned off)."
+          fi
+
+  testflight:
+    needs: [signing-gate, device, simulator, bridge]
+    if: needs.signing-gate.outputs.ready == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Select newest stable Xcode
+        run: |
+          set -euo pipefail
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -n 1)
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Patch sources for Flutter 3.44
+        run: |
+          brew install gnu-sed
+          export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+          bash .github/patches/apply_flutter_3.44_source_patches.sh
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact-flutter-3.44
+          path: ./
+
+      - name: Restore the native library
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: native-lib-aarch64-apple-ios
+          path: target/aarch64-apple-ios/release
+
+      - name: Write the App Store Connect key
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s' "$KEY_P8" | base64 --decode > "$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8"
+          grep -q "BEGIN PRIVATE KEY" "$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8" || { echo "::error::APP_STORE_CONNECT_KEY_P8 is not a base64 .p8 key"; exit 1; }
+
+      - name: Prepare the Xcode project
+        working-directory: flutter
+        run: |
+          set -euo pipefail
+          rm -f ios/Podfile.lock
+          flutter build ios --config-only --release --build-name "$APP_VERSION" --build-number "$GITHUB_RUN_NUMBER"
+
+      - name: Archive (automatic signing with the API key)
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          xcodebuild -workspace flutter/ios/Runner.xcworkspace -scheme Runner -configuration Release \
+            -destination "generic/platform=iOS" -archivePath "$RUNNER_TEMP/desktop.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            archive
+
+      - name: Export and upload to TestFlight
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>testFlightInternalTestingOnly</key><true/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/desktop.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+          echo "Uploaded build $APP_VERSION ($GITHUB_RUN_NUMBER). It shows in TestFlight after Apple finishes processing."
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

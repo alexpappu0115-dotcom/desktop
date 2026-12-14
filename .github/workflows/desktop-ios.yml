@@ -322,13 +322,27 @@ jobs:
           set -euo pipefail
           python3 res/ios/retag_for_simulator.py target/aarch64-apple-ios/release
           ls -lh target/aarch64-apple-ios/release/liblibrustdesk.a
+          LIB=target/aarch64-apple-ios/release/liblibrustdesk.a
+          echo "--- exported bridge symbol in the archive table"
+          nm -gU "$LIB" 2>&1 | grep -m3 'wire_cm_init' || echo "wire_cm_init NOT FOUND by nm"
+          echo "--- link check against the simulator SDK"
+          printf 'extern void wire_cm_init(long);
+int main(void){ wire_cm_init(0); return 0; }
+' > "$RUNNER_TEMP/linkcheck.c"
+          xcrun -sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator "$RUNNER_TEMP/linkcheck.c" "$LIB" \
+            -framework Foundation -framework AVFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo \
+            -framework AudioToolbox -framework CoreAudio -framework Security -framework SystemConfiguration -framework UIKit \
+            -lc++ -lz -liconv -o "$RUNNER_TEMP/linkcheck" 2>&1 | grep -v '^ld: warning: object file .* was built for newer' | head -n 60 || true
 
       - name: Build the app for the Simulator
         working-directory: flutter
         run: |
           set -euo pipefail
           rm -f ios/Podfile.lock
-          flutter build ios --simulator --debug --build-name "$APP_VERSION" --build-number "$GITHUB_RUN_NUMBER"
+          if ! flutter build ios --simulator --debug --build-name "$APP_VERSION" --build-number "$GITHUB_RUN_NUMBER" -v > "$RUNNER_TEMP/simbuild.log" 2>&1; then
+            grep -E 'ld: |ignoring file|Undefined symbols|error:' "$RUNNER_TEMP/simbuild.log" | sort -u | head -n 80
+            exit 1
+          fi
           ls -d build/ios/iphonesimulator/*.app
 
       - name: Pick an iPhone and an iPad simulator

@@ -1,5 +1,4 @@
 # Old paths from before the site was split into one page per project. 301 to the new locations.
-/index.html /desktop/ 301
 /guides /desktop/guides/ 301
 /guides/ /desktop/guides/ 301
 /guides/* /desktop/guides/:splat 301

@@ -40,6 +40,9 @@ class Unsupported(Exception):
     pass
 
 
+PASS_THROUGH = {"not a thin 64-bit Mach-O object", "no platform load command"}
+
+
 def u32(b, o):
     return struct.unpack_from("<I", b, o)[0]
 
@@ -183,11 +186,19 @@ def read_archive(data: bytes):
 
 def retag_archive(path: Path) -> int:
     members = read_archive(path.read_bytes())
+    passthrough = set()
     with tempfile.TemporaryDirectory() as tmp:
         files = []
         for i, (name, body) in enumerate(members):
             out = Path(tmp) / f"{i:05d}_{os.path.basename(name)}"
-            out.write_bytes(retag_object(body))
+            try:
+                out.write_bytes(retag_object(body))
+            except Unsupported as e:
+                if str(e) not in PASS_THROUGH:
+                    raise Unsupported(f"{name}: {e}")
+                # Not code for a platform (no Mach-O, or no platform command): keep as is.
+                out.write_bytes(body)
+                passthrough.add(name)
             files.append(str(out))
         if not files:
             return 0
@@ -198,7 +209,11 @@ def retag_archive(path: Path) -> int:
         new.replace(path)
     # Self-check: every object now says iOS Simulator.
     for name, body in read_archive(path.read_bytes()):
+        if name in passthrough or name.split("_", 1)[-1] in passthrough:
+            continue
         b = body
+        if len(b) < 32 or u32(b, 0) != MH_MAGIC_64:
+            continue
         ncmds = u32(b, 16)
         o, ok = 32, False
         for _ in range(ncmds):

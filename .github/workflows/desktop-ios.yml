@@ -267,7 +267,7 @@ jobs:
           retention-days: 30
 
   simulator:
-    needs: [check-sources, bridge, native-deps]
+    needs: [check-sources, bridge, device]
     runs-on: macos-latest
     timeout-minutes: 150
     steps:
@@ -302,54 +302,26 @@ jobs:
           p.write_text(s.replace('dev_dependencies:\n', 'dev_dependencies:\n  integration_test:\n    sdk: flutter\n', 1))
           PY
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
-        with:
-          toolchain: ${{ env.RUST_VERSION }}
-          targets: aarch64-apple-ios-sim,aarch64-apple-ios
-          components: "rustfmt"
-
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
-        with:
-          prefix-key: desktop-ios-sim
-          cache-on-failure: true
-
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: bridge-artifact-flutter-3.44
           path: ./
 
-      - name: Restore vcpkg libraries
+      - name: Restore the device native library
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: vcpkg-arm64-ios
-          path: ${{ runner.temp }}
+          name: native-lib-aarch64-apple-ios
+          path: target/aarch64-apple-ios/release
 
-      - name: Build the native library (arm64 iOS Simulator)
+      - name: Re-tag the native library for the arm64 Simulator
+        # The device job's arm64 library is re-tagged in place (platform iOS -> iOS Simulator),
+        # so the simulator runs exactly the code that ships. The Xcode project links
+        # target/aarch64-apple-ios/release/liblibrustdesk.a.
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/vcpkg/installed"
-          tar -C "$RUNNER_TEMP/vcpkg/installed" -xzf "$RUNNER_TEMP/vcpkg-arm64-ios.tar.gz"
-          python3 res/ios/retag_for_simulator.py "$RUNNER_TEMP/vcpkg/installed/arm64-ios/lib"
-          export VCPKG_ROOT="$RUNNER_TEMP/vcpkg"
-          export VCPKG_INSTALLED_ROOT="$RUNNER_TEMP/vcpkg/installed"
-          # libsodium-sys 0.2.7 cannot build its bundled libsodium for aarch64-apple-ios-sim.
-          # Build it for arm64 iOS, re-tag that for the simulator, and hand it over with SODIUM_LIB_DIR.
-          cargo build --locked --release --target aarch64-apple-ios -p libsodium-sys
-          SODIUM_A=$(find target/aarch64-apple-ios/release/build -path '*libsodium-sys-*' -name libsodium.a | head -n 1)
-          test -f "$SODIUM_A"
-          mkdir -p "$RUNNER_TEMP/sodium-sim"
-          cp "$SODIUM_A" "$RUNNER_TEMP/sodium-sim/"
-          python3 res/ios/retag_for_simulator.py "$RUNNER_TEMP/sodium-sim"
-          export SODIUM_LIB_DIR="$RUNNER_TEMP/sodium-sim"
-          # bindgen hands clang the Rust triple aarch64-apple-ios-sim, which clang rejects; give it clang's name.
-          export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim="--target=arm64-apple-ios15.0-simulator"
-          # hwcodec (FFmpeg) is left out of the simulator test build only; the device build has it.
-          cargo build --locked --features flutter --release --target aarch64-apple-ios-sim --lib
-          # The Xcode project links target/aarch64-apple-ios/release/liblibrustdesk.a.
-          mkdir -p target/aarch64-apple-ios/release
-          cp target/aarch64-apple-ios-sim/release/liblibrustdesk.a target/aarch64-apple-ios/release/
+          python3 res/ios/retag_for_simulator.py target/aarch64-apple-ios/release
+          ls -lh target/aarch64-apple-ios/release/liblibrustdesk.a
 
       - name: Build the app for the Simulator
         working-directory: flutter

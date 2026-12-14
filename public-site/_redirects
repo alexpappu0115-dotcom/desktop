@@ -4,3 +4,9 @@
 /guides/* /desktop/guides/:splat 301
 /downloads/* /desktop/downloads/:splat 301
 /style.css /desktop/style.css 301
+# Old file names (before the OS was put in the name). 301 to the OS-named files.
+/desktop/downloads/desktop-1.5.3-x86_64.msi /desktop/downloads/desktop-1.5.3-windows-x64.msi 301
+/desktop/downloads/desktop-1.5.3-x86_64.exe /desktop/downloads/desktop-1.5.3-windows-x64-setup.exe 301
+/desktop/downloads/desktop-1.5.3-x86_64.deb /desktop/downloads/desktop-1.5.3-linux-amd64.deb 301
+/desktop/downloads/desktop-1.5.3-aarch64.dmg /desktop/downloads/desktop-1.5.3-macos-apple-silicon.dmg 301
+/desktop/downloads/desktop-1.5.3-x86_64.dmg https://github.com/alexpappu0115-dotcom/desktop-downloads/releases/download/v1.5.3/desktop-1.5.3-macos-intel.dmg 302

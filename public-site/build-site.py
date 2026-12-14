@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assemble the public download site.
 
-usage: build-site.py --downloads DIR --site SRC --out DIST --release LABEL
+usage: build-site.py --downloads DIR --site SRC --out DIST --release LABEL --external-dir DIR2 --external-base URL
 
 DIR holds the files from the GENERIC build artifacts (names start with desktop-generic-).
 SRC is public-site/. DIST is the finished site (SRC without its README and build script,
@@ -18,10 +18,14 @@ import re
 import shutil
 import sys
 
+# The Intel Mac disk image is over Cloudflare Pages' 25 MiB per-file limit, so it is NOT copied into
+# the site. It is hosted as a GitHub release asset and the site links to it; its size and SHA256
+# are computed from the downloaded asset and listed in SHA256SUMS and version.json.
+EXTERNAL = ("desktop-{v}-macos-intel.dmg", "mac", "Mac, Intel", "Intel processors - disk image (.dmg)", "Download for Mac")
+
 # (source pattern, public name, platform, title, subtitle, button)
 FILES = [
     (r"desktop-generic-(?P<v>[\d.]+)-aarch64\.dmg$", "desktop-{v}-macos-apple-silicon.dmg", "mac", "Mac, Apple silicon", "M1 and later - disk image (.dmg)", "Download for Mac"),
-    (r"desktop-generic-(?P<v>[\d.]+)-x86_64\.dmg$", "desktop-{v}-macos-intel.dmg", "mac", "Mac, Intel", "Intel processors - disk image (.dmg)", "Download for Mac"),
     (r"desktop-generic-(?P<v>[\d.]+)-x86_64-install\.exe$", "desktop-{v}-windows-x64-setup.exe", "win", "Windows", "Windows 10 and 11, 64-bit - installer (.exe)", "Download installer"),
     (r"desktop-generic-(?P<v>[\d.]+)-x86_64\.msi$", "desktop-{v}-windows-x64.msi", "win", "Windows (MSI)", "For administrators - MSI package", "Download MSI"),
     (r"desktop-generic-(?P<v>[\d.]+)-x86_64\.deb$", "desktop-{v}-linux-amd64.deb", "linux", "Linux", "Ubuntu, Debian and relatives, 64-bit - .deb", "Download .deb"),
@@ -49,6 +53,8 @@ def main():
     ap.add_argument("--site", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--release", default="development build")
+    ap.add_argument("--external-dir", required=True, help="folder holding the externally hosted Intel dmg under its public name")
+    ap.add_argument("--external-base", required=True, help="https URL prefix the external file is served from")
     a = ap.parse_args()
 
     names = sorted(n for n in os.listdir(a.downloads) if os.path.isfile(os.path.join(a.downloads, n)))
@@ -65,6 +71,15 @@ def main():
             sys.exit(f"build-site: mixed versions {version} and {v}")
         version = v
         found.append((m[0], public.format(v=v), plat, title, sub, btn))
+    ext_public, ext_plat, ext_title, ext_sub, ext_btn = EXTERNAL
+    ext_public = ext_public.format(v=version)
+    ext_path = os.path.join(a.external_dir, ext_public)
+    if not os.path.isfile(ext_path):
+        sys.exit(f"build-site: missing external file {ext_path}")
+    if sorted(os.listdir(a.external_dir)) != [ext_public]:
+        sys.exit(f"build-site: unexpected files in the external folder: {os.listdir(a.external_dir)}")
+    if not a.external_base.startswith("https://github.com/alexpappu0115-dotcom/desktop-downloads/releases/download/"):
+        sys.exit("build-site: external base must be the desktop-downloads release URL")
     used = {f[0] for f in found}
     extra = [n for n in names if n not in used]
     if extra:
@@ -77,16 +92,24 @@ def main():
     os.makedirs(dl, exist_ok=True)
 
     cards, rows, sums, meta = [], [], [], []
-    for src, public, plat, title, sub, btn in found:
-        dst = os.path.join(dl, public)
-        shutil.copyfile(os.path.join(a.downloads, src), dst)
+    entries = [(src, public, plat, title, sub, btn, False) for src, public, plat, title, sub, btn in found]
+    # keep the Intel Mac image right after the Apple silicon one
+    entries.insert(1, (ext_path, ext_public, ext_plat, ext_title, ext_sub, ext_btn, True))
+    for src, public, plat, title, sub, btn, external in entries:
+        if external:
+            dst = src
+            href = a.external_base.rstrip("/") + "/" + public
+        else:
+            dst = os.path.join(dl, public)
+            shutil.copyfile(os.path.join(a.downloads, src), dst)
+            href = "downloads/" + public
         digest, size = sha256(dst), os.path.getsize(dst)
         sums.append(f"{digest}  {public}")
         meta.append({"file": public, "platform": plat, "bytes": size, "sha256": digest})
         e = html.escape
         cards.append(
             f'<div class="card"><h3>{e(title)}</h3><p class="sub">{e(sub)}</p>'
-            f'<a class="btn" href="downloads/{e(public)}">{e(btn)}</a><span class="size">{human(size)}</span>'
+            f'<a class="btn" href="{e(href)}">{e(btn)}</a><span class="size">{human(size)}</span>'
             f'<div class="sha">SHA256 {digest}</div></div>'
         )
         rows.append(f'<tr><td>{e(public)}</td><td>{human(size)}</td><td class="mono">{digest}</td></tr>')
@@ -106,7 +129,7 @@ def main():
     if "@@" in text:
         sys.exit("build-site: unreplaced placeholder in index.html")
     open(p, "w", encoding="utf-8").write(text)
-    print(f"site assembled: version {version}, {len(found)} files")
+    print(f"site assembled: version {version}, {len(entries)} files ({len(found)} on Pages, 1 external release asset)")
     for m in meta:
         print(f"  {m['file']}  {m['bytes']} bytes  {m['sha256']}")
 

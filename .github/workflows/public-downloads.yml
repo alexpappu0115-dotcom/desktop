@@ -152,19 +152,19 @@ jobs:
           # 1. exact layout
           top=$(ls -A | LC_ALL=C sort | tr '\n' ' ')
           echo "top level: $top"
-          test "$top" = "_headers downloads guides index.html style.css "
-          dl=$(ls -A downloads | LC_ALL=C sort | tr '\n' ' ')
+          test "$top" = "_headers _redirects desktop index.html style.css "
+          dl=$(ls -A desktop/downloads | LC_ALL=C sort | tr '\n' ' ')
           echo "downloads: $dl"
           # every download is one of the five public generic names (plus the checksum files)
-          for f in downloads/*; do
+          for f in desktop/downloads/*; do
             case "$(basename "$f")" in
               SHA256SUMS|version.json|desktop-*-macos-apple-silicon.dmg|desktop-*-windows-x64-setup.exe|desktop-*-windows-x64.msi|desktop-*-linux-amd64.deb) ;;
               *) echo "::error::unexpected file in downloads: $f"; exit 1 ;;
             esac
           done
-          test "$(ls downloads | wc -l)" -eq 6
+          test "$(ls desktop/downloads | wc -l)" -eq 6
           # the Intel image is linked to its GitHub release, not hosted here
-          ! ls downloads | grep -q macos-intel
+          ! ls desktop/downloads | grep -q macos-intel
           cd ..
           # 2. no preconfigured material anywhere in the site
           if find public-site-dist \( -ipath '*preconfigured*' -o -iname '*.pkg' -o -iname '*.ps1' -o -iname 'Install-Desktop*' -o -iname 'README*' \) | grep -q .; then

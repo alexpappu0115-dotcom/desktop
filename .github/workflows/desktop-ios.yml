@@ -169,6 +169,8 @@ jobs:
 
       - name: Patch sources for Flutter 3.44
         run: |
+          # The Xcode project links the plugins as CocoaPods frameworks; keep Swift Package Manager off.
+          flutter config --no-enable-swift-package-manager
           brew install gnu-sed
           export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
           bash .github/patches/apply_flutter_3.44_source_patches.sh
@@ -287,6 +289,8 @@ jobs:
 
       - name: Patch sources for Flutter 3.44
         run: |
+          # The Xcode project links the plugins as CocoaPods frameworks; keep Swift Package Manager off.
+          flutter config --no-enable-swift-package-manager
           brew install gnu-sed
           export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
           bash .github/patches/apply_flutter_3.44_source_patches.sh
@@ -495,6 +499,8 @@ jobs:
 
       - name: Patch sources for Flutter 3.44
         run: |
+          # The Xcode project links the plugins as CocoaPods frameworks; keep Swift Package Manager off.
+          flutter config --no-enable-swift-package-manager
           brew install gnu-sed
           export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
           bash .github/patches/apply_flutter_3.44_source_patches.sh

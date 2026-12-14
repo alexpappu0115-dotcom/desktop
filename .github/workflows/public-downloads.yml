@@ -152,7 +152,7 @@ jobs:
           # 1. exact layout
           top=$(ls -A | LC_ALL=C sort | tr '\n' ' ')
           echo "top level: $top"
-          test "$top" = "_headers _redirects desktop index.html style.css "
+          test "$top" = "_headers _redirects desktop index.html observer style.css "
           dl=$(ls -A desktop/downloads | LC_ALL=C sort | tr '\n' ' ')
           echo "downloads: $dl"
           # every download is one of the five public generic names (plus the checksum files)

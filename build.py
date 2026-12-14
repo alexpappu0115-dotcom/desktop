@@ -1,220 +1,4 @@
-#!/usr/bin/env python3
-
-import os
-import glob
-import contextlib
-import pathlib
-import platform
-import zipfile
-import urllib.request
-import shutil
-import hashlib
-import re
-import subprocess
-import argparse
-import sys
-from pathlib import Path
-
-# Captured at import, while cwd is still the repo root: before Python 3.9 the main script's __file__
-# stays relative (bpo-20443), so abspath() re-resolves it against the cwd -- and the ubuntu18.04
-# packaging container runs 3.6 and chdir's into flutter/ before it reaches the libdrmtap code.
-REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
-
-windows = platform.platform().startswith('Windows')
-osx = platform.platform().startswith(
-    'Darwin') or platform.platform().startswith("macOS")
-hbb_name = 'rustdesk' + ('.exe' if windows else '')
-exe_path = 'target/release/' + hbb_name
-if windows:
-    win_arch = 'arm64' if platform.machine().lower() in ('arm64', 'aarch64') else 'x64'
-    flutter_build_dir = f'build/windows/{win_arch}/runner/Release/'
-elif osx:
-    flutter_build_dir = 'build/macos/Build/Products/Release/'
-else:
-    flutter_build_dir = 'build/linux/x64/release/bundle/'
-flutter_build_dir_2 = f'flutter/{flutter_build_dir}'
-skip_cargo = False
-
-
-def get_deb_arch() -> str:
-    custom_arch = os.environ.get("DEB_ARCH")
-    if custom_arch is None:
-        return "amd64"
-    return custom_arch
-
-def get_deb_extra_depends() -> str:
-    custom_arch = os.environ.get("DEB_ARCH")
-    if custom_arch == "armhf": # for arm32v7 libsciter-gtk.so
-        return ", libatomic1"
-    return ""
-
-def system2(cmd):
-    exit_code = os.system(cmd)
-    if exit_code != 0:
-        sys.stderr.write(f"Error occurred when executing: `{cmd}`. Exiting.\n")
-        sys.exit(-1)
-
-
-def get_version():
-    with open("Cargo.toml", encoding="utf-8") as fh:
-        for line in fh:
-            if line.startswith("version"):
-                return line.replace("version", "").replace("=", "").replace('"', '').strip()
-    return ''
-
-
-def parse_rc_features(feature):
-    available_features = {}
-    apply_features = {}
-    if not feature:
-        feature = []
-
-    def platform_check(platforms):
-        if windows:
-            return 'windows' in platforms
-        elif osx:
-            return 'osx' in platforms
-        else:
-            return 'linux' in platforms
-
-    def get_all_features():
-        features = []
-        for (feat, feat_info) in available_features.items():
-            if platform_check(feat_info['platform']):
-                features.append(feat)
-        return features
-
-    if isinstance(feature, str) and feature.upper() == 'ALL':
-        return get_all_features()
-    elif isinstance(feature, list):
-        if windows:
-            # download third party is deprecated, we use github ci instead.
-            # feature.append('PrivacyMode')
-            pass
-        for feat in feature:
-            if isinstance(feat, str) and feat.upper() == 'ALL':
-                return get_all_features()
-            if feat in available_features:
-                if platform_check(available_features[feat]['platform']):
-                    apply_features[feat] = available_features[feat]
-            else:
-                print(f'Unrecognized feature {feat}')
-        return apply_features
-    else:
-        raise Exception(f'Unsupported features param {feature}')
-
-
-def make_parser():
-    parser = argparse.ArgumentParser(description='Build script.')
-    parser.add_argument(
-        '-f',
-        '--feature',
-        dest='feature',
-        metavar='N',
-        type=str,
-        nargs='+',
-        default='',
-        help='Integrate features, windows only.'
-             'Available: [Not used for now]. Special value is "ALL" and empty "". Default is empty.')
-    parser.add_argument('--flutter', action='store_true',
-                        help='Build flutter package', default=False)
-    parser.add_argument(
-        '--hwcodec',
-        action='store_true',
-        help='Enable feature hwcodec' + (
-            '' if windows or osx else ', need libva-dev.')
-    )
-    parser.add_argument(
-        '--vram',
-        action='store_true',
-        help='Enable feature vram, only available on windows now.'
-    )
-    parser.add_argument(
-        '--portable',
-        action='store_true',
-        help='Build windows portable'
-    )
-    parser.add_argument(
-        '--unix-file-copy-paste',
-        action='store_true',
-        help='Build with unix file copy paste feature'
-    )
-    parser.add_argument(
-        '--drm',
-        action='store_true',
-        help='Linux only: build the DRM/KMS capture backend (bundles libdrmtap.so, '
-             'dlopen-ed in-process by the root service). Off by default.'
-    )
-    parser.add_argument(
-        '--print-features',
-        action='store_true',
-        help='Print the cargo feature list these flags select, and exit without building. For a '
-             'caller that runs its own cargo line and then packages with --skip-cargo: it can ask '
-             'for the list rather than repeat it, so the two cannot drift.'
-    )
-    parser.add_argument(
-        '--skip-cargo',
-        action='store_true',
-        help='Skip cargo build process, only flutter version + Linux supported currently'
-    )
-    if windows:
-        parser.add_argument(
-            '--skip-portable-pack',
-            action='store_true',
-            help='Skip packing, only flutter version + Windows supported'
-        )
-    parser.add_argument(
-        "--package",
-        type=str
-    )
-    if osx:
-        parser.add_argument(
-            '--screencapturekit',
-            action='store_true',
-            help='Enable feature screencapturekit'
-        )
-    return parser
-
-
-# Generate build script for docker
-#
-# it assumes all build dependencies are installed in environments
-# Note: do not use it in bare metal, or may break build environments
-def generate_build_script_for_docker():
-    with open("/tmp/build.sh", "w") as f:
-        f.write('''
-            #!/bin/bash
-            # environment
-            export CPATH="$(clang -v 2>&1 | grep "Selected GCC installation: " | cut -d' ' -f4-)/include"
-            # flutter
-            pushd /opt
-            wget https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.0.5-stable.tar.xz
-            tar -xvf flutter_linux_3.0.5-stable.tar.xz
-            export PATH=`pwd`/flutter/bin:$PATH
-            popd
-            # flutter_rust_bridge
-            dart pub global activate ffigen --version 5.0.1
-            pushd /tmp && git clone https://github.com/SoLongAndThanksForAllThePizza/flutter_rust_bridge --depth=1 && popd
-            pushd /tmp/flutter_rust_bridge/frb_codegen && cargo install --path . --locked && popd
-            pushd flutter && flutter pub get && popd
-            ~/.cargo/bin/flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart
-            # install vcpkg
-            pushd /opt
-            export VCPKG_ROOT=`pwd`/vcpkg
-            git clone https://github.com/microsoft/vcpkg
-            vcpkg/bootstrap-vcpkg.sh
-            popd
-            $VCPKG_ROOT/vcpkg install --x-install-root="$VCPKG_ROOT/installed"
-            # build rustdesk
-            ./build.py --flutter --hwcodec
-        ''')
-    system2("chmod +x /tmp/build.sh")
-    system2("bash /tmp/build.sh")
-
-
-# Downloading third party resources is deprecated.
-# We can use this function in an offline build environment.
-# Even in an online environment, we recommend building third-party resources yourself.
+[... earlier output omitted: 217 lines, 7530 characters dropped from the start ...]
 def download_extract_features(features, res_dir):
     import re
 
@@ -739,7 +523,7 @@ def build_flutter_deb(version, features):
         system2(f'cargo build --locked --features {features} --lib --release')
         ffi_bindgen_function_refactor()
     os.chdir('flutter')
-    system2('flutter build linux --release')
+    system2('flutter build linux --release' + generic_flutter_flags())
     system2('mkdir -p tmpdeb/usr/bin/')
     system2('mkdir -p tmpdeb/usr/share/desktop')
     system2('mkdir -p tmpdeb/usr/share/desktop/files/systemd/')
@@ -958,7 +742,7 @@ def build_flutter_dmg(version, features):
     # FLUTTER_XCODE_* env vars are forwarded to xcodebuild as build settings.
     mac_arch = 'arm64' if platform.machine().lower() in ('arm64', 'aarch64') else 'x86_64'
     system2(
-        f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES flutter build macos --release')
+        f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES flutter build macos --release' + generic_flutter_flags())
     system2('cp -rf ../target/release/service ./build/macos/Build/Products/Release/desktop.app/Contents/MacOS/')
     '''
     system2(
@@ -973,10 +757,23 @@ def build_flutter_arch_manjaro(version, features):
         system2(f'cargo build --locked --features {features} --lib --release')
     ffi_bindgen_function_refactor()
     os.chdir('flutter')
-    system2('flutter build linux --release')
+    system2('flutter build linux --release' + generic_flutter_flags())
     system2(f'strip {flutter_build_dir}/lib/librustdesk.so')
     os.chdir('../res')
     system2('HBB=`pwd`/.. FLUTTER=1 makepkg -f')
+
+
+
+def generic_flutter_flags():
+    """Generic public builds: keep Dart symbol/debug tables out of the shipped
+    libapp/App binary (--split-debug-info writes them to a side directory that is not
+    packaged). No features, resources or branding change."""
+    if not os.environ.get('DESKTOP_GENERIC'):
+        return ''
+    import tempfile
+    d = os.path.join(tempfile.gettempdir(), 'desktop-split-debug-info')
+    os.makedirs(d, exist_ok=True)
+    return ' --split-debug-info="%s"' % d
 
 
 def build_flutter_windows(version, features, skip_portable_pack):
@@ -986,7 +783,7 @@ def build_flutter_windows(version, features, skip_portable_pack):
             print("cargo build failed, please check rust source code.")
             exit(-1)
     os.chdir('flutter')
-    system2('flutter build windows --release')
+    system2('flutter build windows --release' + generic_flutter_flags())
     os.chdir('..')
     shutil.copy2('target/release/deps/dylib_virtual_display.dll',
                  flutter_build_dir_2)

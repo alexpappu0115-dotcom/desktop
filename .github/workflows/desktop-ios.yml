@@ -326,9 +326,7 @@ jobs:
           echo "--- exported bridge symbol in the archive table"
           nm -gU "$LIB" 2>&1 | grep -m3 'wire_cm_init' || echo "wire_cm_init NOT FOUND by nm"
           echo "--- link check against the simulator SDK"
-          printf 'extern void wire_cm_init(long);
-int main(void){ wire_cm_init(0); return 0; }
-' > "$RUNNER_TEMP/linkcheck.c"
+          echo 'extern void wire_cm_init(long); int main(void){ wire_cm_init(0); return 0; }' > "$RUNNER_TEMP/linkcheck.c"
           xcrun -sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator "$RUNNER_TEMP/linkcheck.c" "$LIB" \
             -framework Foundation -framework AVFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo \
             -framework AudioToolbox -framework CoreAudio -framework Security -framework SystemConfiguration -framework UIKit \

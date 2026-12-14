@@ -196,6 +196,7 @@ jobs:
   deploy:
     name: deploy to Cloudflare Pages
     needs: [assemble]
+    if: ${{ !cancelled() && needs.assemble.result == 'success' }}
     runs-on: ubuntu-22.04
     permissions:
       contents: read

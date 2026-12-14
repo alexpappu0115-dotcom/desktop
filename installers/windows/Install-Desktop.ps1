@@ -103,8 +103,16 @@ function Invoke-Desktop([string[]]$Arguments, [int]$TimeoutSec = 30) {
   $out = ([string]$outTask.Result).Trim()
   if (-not $out) {
     # Some GUI-subsystem builds only write to a console/pipe the "| more" way. Retry through cmd.
-    $line = (Quote-Arg $script:Exe) + ' ' + $psi.Arguments + ' | more'
-    $out = ((& cmd.exe /d /c ('"' + $line + '"') 2>$null) | Out-String).Trim()
+    try {
+      $line = (Quote-Arg $script:Exe) + ' ' + $psi.Arguments + ' | more'
+      $p2 = New-Object System.Diagnostics.ProcessStartInfo
+      $p2.FileName = 'cmd.exe'
+      $p2.Arguments = '/d /s /c "' + $line + '"'
+      $p2.UseShellExecute = $false; $p2.CreateNoWindow = $true; $p2.RedirectStandardOutput = $true
+      $pr = [System.Diagnostics.Process]::Start($p2)
+      $o2 = $pr.StandardOutput.ReadToEndAsync()
+      if ($pr.WaitForExit($TimeoutSec * 1000)) { $out = ([string]$o2.Result).Trim() } else { try { $pr.Kill() } catch { } }
+    } catch { $out = '' }
   }
   return $out
 }

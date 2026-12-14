@@ -372,7 +372,10 @@ jobs:
           grep -E '_(UDID|NAME)=' "$GITHUB_ENV" | tail -n 4
 
       - name: Launch smoke test and screenshots
+        timeout-minutes: 12
         run: |
+          # macOS has no GNU timeout; perl alarm keeps a hung simctl call from eating the job.
+          t() { local secs=$1; shift; perl -e 'alarm shift; exec @ARGV' "$secs" "$@"; }
           set -euo pipefail
           APP=$(ls -d flutter/build/ios/iphonesimulator/*.app | head -n 1)
           mkdir -p "$RUNNER_TEMP/shots"
@@ -382,19 +385,19 @@ jobs:
             tag=$(echo "$kind" | tr 'A-Z' 'a-z')
             echo "::group::$tag: $NAME"
             xcrun simctl boot "$UDID" || true
-            xcrun simctl bootstatus "$UDID" -b
+            t 300 xcrun simctl bootstatus "$UDID" -b
             xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 || true
-            xcrun simctl install "$UDID" "$APP"
-            xcrun simctl launch "$UDID" "$BUNDLE_ID"
+            t 180 xcrun simctl install "$UDID" "$APP"
+            t 120 xcrun simctl launch "$UDID" "$BUNDLE_ID"
             sleep 30
             # Read the list first: grep -q closing the pipe early trips pipefail.
-            running() { xcrun simctl spawn "$UDID" launchctl list > "$RUNNER_TEMP/launchctl.txt"; grep -q "UIKitApplication:${BUNDLE_ID}" "$RUNNER_TEMP/launchctl.txt"; }
+            running() { t 60 xcrun simctl spawn "$UDID" launchctl list > "$RUNNER_TEMP/launchctl.txt"; grep -q "UIKitApplication:${BUNDLE_ID}" "$RUNNER_TEMP/launchctl.txt"; }
             if ! running; then
               echo "::error::$tag: app is not running 30 s after launch"
               ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head || true
               exit 1
             fi
-            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/${tag}-launch.png"
+            t 60 xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/${tag}-launch.png"
             sleep 15
             running || { echo "::error::$tag: app quit after launch"; ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head || true; exit 1; }
             xcrun simctl terminate "$UDID" "$BUNDLE_ID" || true
@@ -403,6 +406,7 @@ jobs:
           done
 
       - name: Server prefill test (iPhone and iPad)
+        timeout-minutes: 20
         working-directory: flutter
         run: |
           set -uo pipefail

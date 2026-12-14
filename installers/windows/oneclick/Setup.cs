@@ -55,6 +55,8 @@ static class Program
             ProcessStartInfo psi = new ProcessStartInfo(ps,
                 "-NoProfile -ExecutionPolicy Bypass -File \"" + ps1 + "\" -MsiPath \"" + msi + "\" -NoPause");
             psi.UseShellExecute = false;
+            // Let Windows PowerShell use its own module path even when this file was started from PowerShell 7.
+            psi.EnvironmentVariables.Remove("PSModulePath");
             psi.WorkingDirectory = work;
             using (Process p = Process.Start(psi))
             {

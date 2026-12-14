@@ -113,5 +113,11 @@ jobs:
             foreach ($i in ($idx | Select-Object -First 12)) { $s0 = [Math]::Max(0, $i - 3); ($lines[$s0..$i] | ForEach-Object { '    ' + $_.Substring(0, [Math]::Min(200, $_.Length)) }) + '    ...' }
             "log lines: $($lines.Count)"
           }
+          if (Test-Path $ml) {
+            $lines = Get-Content $ml
+            $a = ($lines | Select-String -Pattern 'Action start .*TryStopDeleteService' | Select-Object -First 1).LineNumber
+            "--- context around TryStopDeleteService (line $a)"
+            if ($a) { $lines[($a - 1)..([Math]::Min($lines.Count - 1, $a + 25))] | ForEach-Object { '    ' + $_.Substring(0, [Math]::Min(220, $_.Length)) } }
+          }
           "outbox: " + ((Get-ChildItem C:\ProgramData\desktop-install\outbox -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', ')
           if ($s.ExitCode -ne 0) { exit 1 }

@@ -355,17 +355,28 @@ try {
   Write-Log 'Installing desktop (silent)...'
   $okCodes = @(0, 1638, 3010)
   $already = [bool](Get-Service -Name $script:ServiceName -ErrorAction SilentlyContinue)
+  function Invoke-Msi([string[]]$MsiArgs) { return (Start-Process -FilePath 'msiexec.exe' -ArgumentList ($MsiArgs + @('/qn', '/norestart', '/l*v+', (Quote-Arg $msiLog))) -Wait -PassThru).ExitCode }
   if ($already) {
     # desktop is already installed (for example the bare .msi was run before): upgrade or repair in place, then still set a password.
     Write-Log 'desktop is already installed on this computer. Upgrading or repairing it in place...'
-    $mp = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', (Quote-Arg $MsiPath), 'REINSTALL=ALL', 'REINSTALLMODE=vomus', '/qn', '/norestart', '/l*v', (Quote-Arg $msiLog)) -Wait -PassThru
-    if ($okCodes -notcontains $mp.ExitCode) {
-      Write-Log "In-place repair returned exit $($mp.ExitCode); trying a normal install over it."
-      $mp = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', (Quote-Arg $MsiPath), '/qn', '/norestart', '/l*v', (Quote-Arg $msiLog)) -Wait -PassThru
+    try { Stop-Service -Name $script:ServiceName -Force -ErrorAction SilentlyContinue } catch { }
+    Get-Process -Name 'desktop' -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill() } catch { } }
+    Start-Sleep -Seconds 2
+    $rc = Invoke-Msi @('/i', (Quote-Arg $MsiPath), 'REINSTALL=ALL', 'REINSTALLMODE=vomus')
+    if ($okCodes -notcontains $rc) {
+      Write-Log "In-place repair returned exit $rc; trying a normal install over it."
+      $rc = Invoke-Msi @('/i', (Quote-Arg $MsiPath))
+    }
+    if ($okCodes -notcontains $rc) {
+      Write-Log "Install over the existing copy returned exit $rc; removing the old copy and installing fresh."
+      $rcx = Invoke-Msi @('/x', (Quote-Arg $MsiPath))
+      Write-Log "Removal returned exit $rcx."
+      $rc = Invoke-Msi @('/i', (Quote-Arg $MsiPath))
     }
   } else {
-    $mp = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', (Quote-Arg $MsiPath), '/qn', '/norestart', '/l*v', (Quote-Arg $msiLog)) -Wait -PassThru
+    $rc = Invoke-Msi @('/i', (Quote-Arg $MsiPath))
   }
+  $mp = New-Object psobject -Property @{ ExitCode = $rc }
   if ($okCodes -notcontains $mp.ExitCode) { throw "msiexec failed with exit code $($mp.ExitCode). See $msiLog" }
   Write-Log "msiexec finished (exit $($mp.ExitCode))."
 

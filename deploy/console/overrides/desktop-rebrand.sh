@@ -158,6 +158,15 @@ f=resources/views/livewire/settings-page.blade.php
 f=app/Support/ClientLink.php
 [ -f "$f" ] && sed -i "s|return self::scheme().'://connection/new/'.rawurlencode|return 'desktop://connection/new/'.rawurlencode|" "$f"
 
+# 17. Fallback scheme when the Settings URL-scheme field is saved empty, or the
+#     DB row is missing: use desktop instead of rustdesk, so the old name
+#     cannot come back into the Settings field. (The saved DB value was set to
+#     desktop on 2026-12-14.)
+f=app/Support/ClientLink.php
+[ -f "$f" ] && sed -i "s|public const DEFAULT = 'rustdesk';|public const DEFAULT = 'desktop';|" "$f"
+f=config/cortendesk.php
+[ -f "$f" ] && sed -i "s|'client_url_scheme' => env('CORTENDESK_CLIENT_URL_SCHEME', 'rustdesk'),|'client_url_scheme' => env('CORTENDESK_CLIENT_URL_SCHEME', 'desktop'),|" "$f"
+
 # Report remaining user-visible old names (views, lang, web client bundles, strategy help).
 left2=$( { grep -rlF 'Corten<span>Desk</span>' resources/views public/rdclient 2>/dev/null; grep -rl 'RustDesk' lang public/rdclient/app.js public/rdclient/session.worker.js 2>/dev/null; grep -l 'CortenDesk' lang/*/nav.php 2>/dev/null; grep -rl 'cortendesk\.com' resources/views 2>/dev/null | while read -r g; do grep -q 'cortendesk\.com' "$g" && ! grep -q '<a hidden href="#"' "$g" && echo "$g"; done; } | sort -u | wc -l)
 say "part 2 applied; files still containing visible Corten/RustDesk names: $left2 (expected 0)"

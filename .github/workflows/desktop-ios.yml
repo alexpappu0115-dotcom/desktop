@@ -387,14 +387,16 @@ jobs:
             xcrun simctl install "$UDID" "$APP"
             xcrun simctl launch "$UDID" "$BUNDLE_ID"
             sleep 30
-            if ! xcrun simctl spawn "$UDID" launchctl list | grep -q "UIKitApplication:${BUNDLE_ID}"; then
+            # Read the list first: grep -q closing the pipe early trips pipefail.
+            running() { xcrun simctl spawn "$UDID" launchctl list > "$RUNNER_TEMP/launchctl.txt"; grep -q "UIKitApplication:${BUNDLE_ID}" "$RUNNER_TEMP/launchctl.txt"; }
+            if ! running; then
               echo "::error::$tag: app is not running 30 s after launch"
               ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head || true
               exit 1
             fi
             xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/${tag}-launch.png"
             sleep 15
-            xcrun simctl spawn "$UDID" launchctl list | grep -q "UIKitApplication:${BUNDLE_ID}" || { echo "::error::$tag: app quit after launch"; exit 1; }
+            running || { echo "::error::$tag: app quit after launch"; ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head || true; exit 1; }
             xcrun simctl terminate "$UDID" "$BUNDLE_ID" || true
             echo "$tag launch ok on $NAME"
             echo "::endgroup::"

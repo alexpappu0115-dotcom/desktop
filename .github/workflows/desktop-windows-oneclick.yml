@@ -105,5 +105,13 @@ jobs:
           Get-Content C:\ProgramData\desktop-install\install-log.txt -ErrorAction SilentlyContinue | ForEach-Object { $_ }
           $note = Get-ChildItem C:\ProgramData\desktop-install -Filter 'desktop-*.txt' -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($note) { "note file present: $($note.Name)"; "note has a password line: " + [bool](Select-String -Path $note.FullName -Pattern '^permanent-password: .{20,}' -Quiet) }
+          "--- msi log: failing lines"
+          $ml = 'C:\ProgramData\desktop-install\msi-install.log'
+          if (Test-Path $ml) {
+            $lines = Get-Content $ml
+            $idx = @(); for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match 'Return value 3|Error 1[0-9]{3}|CustomAction .* returned actual error|Product: .* -- Error|Installation failed') { $idx += $i } }
+            foreach ($i in ($idx | Select-Object -First 12)) { $s0 = [Math]::Max(0, $i - 3); ($lines[$s0..$i] | ForEach-Object { '    ' + $_.Substring(0, [Math]::Min(200, $_.Length)) }) + '    ...' }
+            "log lines: $($lines.Count)"
+          }
           "outbox: " + ((Get-ChildItem C:\ProgramData\desktop-install\outbox -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', ')
           if ($s.ExitCode -ne 0) { exit 1 }

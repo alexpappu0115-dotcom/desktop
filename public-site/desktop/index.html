@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>desktop - download</title><meta name="description" content="Download desktop, a remote desktop app for Windows, Mac and Linux, by Platinum Tech Solutions LLC."><link rel="stylesheet" href="style.css"></head>
+<body><header class="top"><div class="wrap"><a class="brand" href="index.html">desktop</a><nav><a href="index.html#download">Download</a><a href="guides/index.html">Guides</a></nav></div></header>
+<main class="wrap">
+<section class="hero"><h1>desktop</h1>
+<p>Remote desktop for Windows, Mac and Linux. Connect to your computers from anywhere, with your own server.</p>
+<div class="meta">Version @@VERSION@@ &middot; @@RELEASE@@ &middot; built @@BUILT@@</div></section>
+<section id="download"><h2 style="margin-top:8px">Download</h2>
+<div class="grid">
+@@CARDS@@
+</div>
+<p class="note">These are the <strong>generic</strong> builds. They come with no server settings: after installing, you enter your own server details (<a href="guides/server-details.html">how</a>). They are not code-signed yet, so Windows and macOS will ask before opening them; the install guides show how.</p>
+</section>
+<section><h2>Guides</h2>
+<ul class="guides">
+<li><a href="guides/install-windows.html">Install on Windows<small>Installer and MSI</small></a></li>
+<li><a href="guides/install-mac.html">Install on a Mac<small>Apple silicon and Intel</small></a></li>
+<li><a href="guides/install-linux.html">Install on Linux<small>Debian and Ubuntu package</small></a></li>
+<li><a href="guides/server-details.html">Enter your server details<small>ID, relay, key</small></a></li>
+<li><a href="guides/connecting.html">Connect to a computer<small>ID and password</small></a></li>
+<li><a href="guides/unattended-access.html">Unattended access<small>Set your own password</small></a></li>
+<li><a href="guides/multi-monitor.html">Multiple monitors<small>One view or one by one</small></a></li>
+<li><a href="guides/troubleshooting.html">Troubleshooting<small>Common fixes</small></a></li>
+</ul></section>
+<section id="checksums"><h2>SHA256 checksums</h2>
+<p>Check a download against this list before you open it (<a href="guides/troubleshooting.html#checksums">how</a>). The same list is in <a href="downloads/SHA256SUMS">SHA256SUMS</a>.</p>
+<table><tr><th>File</th><th>Size</th><th>SHA256</th></tr>
+@@ROWS@@
+</table></section>
+</main>
+<footer><div class="wrap">desktop is made by Platinum Tech Solutions LLC. This site has no analytics, no cookies and no tracking.<br>The generic builds ship with no server settings; you connect them to your own server. Unsigned builds: your system will ask before it opens them (see the install guides).</div></footer></body></html>

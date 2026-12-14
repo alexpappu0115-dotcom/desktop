@@ -88,7 +88,7 @@ def main():
     if os.path.exists(a.out):
         shutil.rmtree(a.out)
     shutil.copytree(a.site, a.out, ignore=shutil.ignore_patterns("README.md", "build-site.py", "__pycache__"))
-    dl = os.path.join(a.out, "downloads")
+    dl = os.path.join(a.out, "desktop", "downloads")
     os.makedirs(dl, exist_ok=True)
 
     cards, rows, sums, meta = [], [], [], []
@@ -121,7 +121,7 @@ def main():
         json.dump({"name": "desktop", "version": version, "release": a.release, "built": built, "files": meta}, f, indent=2)
         f.write("\n")
 
-    p = os.path.join(a.out, "index.html")
+    p = os.path.join(a.out, "desktop", "index.html")
     text = open(p, encoding="utf-8").read()
     for k, v in {"@@VERSION@@": version, "@@RELEASE@@": html.escape(a.release), "@@BUILT@@": built,
                  "@@CARDS@@": "\n".join(cards), "@@ROWS@@": "\n".join(rows)}.items():

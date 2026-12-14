@@ -69,7 +69,7 @@ jobs:
 
   smoke:
     # Informational: a bare MSI is installed first (the "already installed" case), then the one-click setup runs
-    # with the drop box pointed at a dead local address so nothing is uploaded from the runner.
+    # with the drop box, the server name and the client's outbound traffic all blocked, so nothing reaches the production server.
     needs: build
     runs-on: windows-2022
     continue-on-error: true
@@ -85,6 +85,11 @@ jobs:
           DESKTOP_DROP_URL: http://127.0.0.1:9/v1/drop
         run: |
           $v = '${{ inputs.version }}'
+          # Never touch the production server from this test: block the desktop client's outbound traffic at the
+          # firewall and point the server name at a dead address.
+          New-NetFirewallRule -DisplayName 'desktop-smoke-block-out' -Direction Outbound -Action Block -Program 'C:\Program Files\desktop\desktop.exe' | Out-Null
+          Add-Content -Path "$env:WINDIR\System32\drivers\etc\hosts" -Value "127.0.0.1 desktop.alexfromfl.com"
+          "firewall rules: " + (Get-NetFirewallRule -DisplayName 'desktop-smoke-block-out*' | Measure-Object).Count
           New-Item -ItemType Directory -Force -Path bare | Out-Null
           gh run download ${{ inputs.msi_run_id }} --repo ${{ github.repository }} -n desktop-$v-windows-x64 -D bare
           $m = (Get-ChildItem bare -Filter '*.msi' | Select-Object -First 1).FullName

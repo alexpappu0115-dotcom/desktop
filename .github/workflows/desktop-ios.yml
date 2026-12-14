@@ -302,7 +302,7 @@ jobs:
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
         with:
           toolchain: ${{ env.RUST_VERSION }}
-          targets: aarch64-apple-ios-sim
+          targets: aarch64-apple-ios-sim,aarch64-apple-ios
           components: "rustfmt"
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
@@ -330,6 +330,15 @@ jobs:
           python3 res/ios/retag_for_simulator.py "$RUNNER_TEMP/vcpkg/installed/arm64-ios/lib"
           export VCPKG_ROOT="$RUNNER_TEMP/vcpkg"
           export VCPKG_INSTALLED_ROOT="$RUNNER_TEMP/vcpkg/installed"
+          # libsodium-sys 0.2.7 cannot build its bundled libsodium for aarch64-apple-ios-sim.
+          # Build it for arm64 iOS, re-tag that for the simulator, and hand it over with SODIUM_LIB_DIR.
+          cargo build --locked --release --target aarch64-apple-ios -p libsodium-sys
+          SODIUM_A=$(find target/aarch64-apple-ios/release/build -path '*libsodium-sys-*' -name libsodium.a | head -n 1)
+          test -f "$SODIUM_A"
+          mkdir -p "$RUNNER_TEMP/sodium-sim"
+          cp "$SODIUM_A" "$RUNNER_TEMP/sodium-sim/"
+          python3 res/ios/retag_for_simulator.py "$RUNNER_TEMP/sodium-sim"
+          export SODIUM_LIB_DIR="$RUNNER_TEMP/sodium-sim"
           # hwcodec (FFmpeg) is left out of the simulator test build only; the device build has it.
           cargo build --locked --features flutter --release --target aarch64-apple-ios-sim --lib
           # The Xcode project links target/aarch64-apple-ios/release/liblibrustdesk.a.

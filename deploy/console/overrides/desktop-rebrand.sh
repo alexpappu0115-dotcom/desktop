@@ -125,6 +125,39 @@ for f in resources/views/livewire/user-detail.blade.php resources/views/layouts/
   [ -f "$f" ] && sed -i 's/RustDesk/desktop/g' "$f"
 done
 
+# ---------------------------------------------------------------------------
+# desktop rebrand, part 3 (2026-12-14). Visible leftovers from part 2:
+#   - About box and sidebar update badge linked to github.com/marcpope/cortendesk
+#   - Settings URL-scheme field placeholder "rustdesk"
+#   - Settings SSO help text naming CORTENDESK_OIDC_DISABLED
+#   - "connect" links used rustdesk:// ; the desktop client registers desktop://
+#     on Windows (scheme = app name), and the macOS/Linux builds (feature/
+#     macos-linux, b5d53a1) register desktop:// too.
+# Unchanged: backup file names (cortendesk-backup-*.tar), the stored
+# client_url_scheme setting, asset file names and internal identifiers.
+
+# 13. Hide the release-notes buttons (About box) and the sidebar update badge,
+#     and turn the About box licence link into plain text.
+f=resources/views/layouts/partials/about-modal.blade.php
+if [ -f "$f" ]; then
+  sed -i 's|<a href="{{ \\App\\Support\\UpdateChecker::releaseNotesUrl|<a hidden href="{{ \\App\\Support\\UpdateChecker::releaseNotesUrl|g' "$f"
+  sed -i 's|<div class="rd-about-status rd-about-status-new">|<div hidden class="rd-about-status rd-about-status-new">|' "$f"
+  sed -i 's|<a href="https://github.com/marcpope/cortendesk/blob/main/LICENSE" target="_blank" rel="noopener">\(.*\)</a>|<span>\1</span>|' "$f"
+fi
+f=resources/views/layouts/partials/sidebar.blade.php
+[ -f "$f" ] && sed -i '/releaseNotesUrl/s|<a href=|<a hidden href=|' "$f"
+
+# 14. URL-scheme placeholder only (the saved value is untouched).
+f=resources/views/livewire/settings-page.blade.php
+[ -f "$f" ] && sed -i 's|wire:model="clientUrlScheme" placeholder="rustdesk"|wire:model="clientUrlScheme" placeholder="desktop"|' "$f"
+
+# 15. Drop the sentence that names the CORTENDESK_OIDC_DISABLED variable.
+[ -f "$f" ] && sed -i '/<code>CORTENDESK_OIDC_DISABLED=true<\/code>/d' "$f"
+
+# 16. Connect links open the desktop client with desktop://.
+f=app/Support/ClientLink.php
+[ -f "$f" ] && sed -i "s|return self::scheme().'://connection/new/'.rawurlencode|return 'desktop://connection/new/'.rawurlencode|" "$f"
+
 # Report remaining user-visible old names (views, lang, web client bundles, strategy help).
 left2=$( { grep -rlF 'Corten<span>Desk</span>' resources/views public/rdclient 2>/dev/null; grep -rl 'RustDesk' lang public/rdclient/app.js public/rdclient/session.worker.js 2>/dev/null; grep -l 'CortenDesk' lang/*/nav.php 2>/dev/null; grep -rl 'cortendesk\.com' resources/views 2>/dev/null | while read -r g; do grep -q 'cortendesk\.com' "$g" && ! grep -q '<a hidden href="#"' "$g" && echo "$g"; done; } | sort -u | wc -l)
 say "part 2 applied; files still containing visible Corten/RustDesk names: $left2 (expected 0)"

@@ -353,8 +353,20 @@ try {
   # ---- silent install -----------------------------------------------------------------------
   $msiLog = Join-Path $StagingDir 'msi-install.log'
   Write-Log 'Installing desktop (silent)...'
-  $mp = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', (Quote-Arg $MsiPath), '/qn', '/norestart', '/l*v', (Quote-Arg $msiLog)) -Wait -PassThru
-  if (@(0, 1638, 3010) -notcontains $mp.ExitCode) { throw "msiexec failed with exit code $($mp.ExitCode). See $msiLog" }
+  $okCodes = @(0, 1638, 3010)
+  $already = [bool](Get-Service -Name $script:ServiceName -ErrorAction SilentlyContinue)
+  if ($already) {
+    # desktop is already installed (for example the bare .msi was run before): upgrade or repair in place, then still set a password.
+    Write-Log 'desktop is already installed on this computer. Upgrading or repairing it in place...'
+    $mp = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', (Quote-Arg $MsiPath), 'REINSTALL=ALL', 'REINSTALLMODE=vomus', '/qn', '/norestart', '/l*v', (Quote-Arg $msiLog)) -Wait -PassThru
+    if ($okCodes -notcontains $mp.ExitCode) {
+      Write-Log "In-place repair returned exit $($mp.ExitCode); trying a normal install over it."
+      $mp = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', (Quote-Arg $MsiPath), '/qn', '/norestart', '/l*v', (Quote-Arg $msiLog)) -Wait -PassThru
+    }
+  } else {
+    $mp = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', (Quote-Arg $MsiPath), '/qn', '/norestart', '/l*v', (Quote-Arg $msiLog)) -Wait -PassThru
+  }
+  if ($okCodes -notcontains $mp.ExitCode) { throw "msiexec failed with exit code $($mp.ExitCode). See $msiLog" }
   Write-Log "msiexec finished (exit $($mp.ExitCode))."
 
   $installDir = $null

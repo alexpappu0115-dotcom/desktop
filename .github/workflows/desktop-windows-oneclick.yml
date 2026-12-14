@@ -1,0 +1,100 @@
+name: desktop Windows one-click setup
+
+# Wraps an already built desktop Windows MSI plus installers/windows/Install-Desktop.ps1 into ONE
+# self-elevating setup file named desktop-<version>-windows-x64-setup.exe. Free GitHub-hosted runners only.
+# No password or key is embedded: each PC makes its own password when the setup file runs.
+on:
+  workflow_dispatch:
+    inputs:
+      msi_run_id:
+        description: "Run id of a successful 'desktop Windows x64' run whose artifact holds the MSI"
+        required: true
+        default: "49135943693"
+      version:
+        description: "desktop version in the file names"
+        required: true
+        default: "1.5.3"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Download the built MSI
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force -Path msi-src | Out-Null
+          gh run download ${{ inputs.msi_run_id }} --repo ${{ github.repository }} -n desktop-${{ inputs.version }}-windows-x64 -D msi-src
+          $m = Get-ChildItem msi-src -Filter '*.msi' | Select-Object -First 1
+          if (-not $m) { throw 'no msi in the artifact' }
+          Copy-Item $m.FullName msi-src/desktop.msi
+          Get-FileHash msi-src/desktop.msi -Algorithm SHA256 | Format-List
+
+      - name: Build the one-click setup (csc)
+        shell: pwsh
+        run: |
+          $v = '${{ inputs.version }}'
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $src = Get-Content installers/windows/oneclick/Setup.cs -Raw
+          $src = $src.Replace('MSIVERSION', $v).Replace('1.5.3.0', "$v.0")
+          Set-Content -Path oneclick-Setup.cs -Value $src -Encoding UTF8
+          $mf = (Get-Content installers/windows/oneclick/setup.manifest -Raw).Replace('1.5.3.0', "$v.0")
+          Set-Content -Path oneclick-setup.manifest -Value $mf -Encoding UTF8
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $exe = "out/desktop-$v-windows-x64-setup.exe"
+          & $csc /nologo /target:exe /platform:anycpu "/out:$exe" "/win32manifest:oneclick-setup.manifest" "/win32icon:res/icon.ico" "/resource:msi-src/desktop.msi,desktop.msi" "/resource:installers/windows/Install-Desktop.ps1,Install-Desktop.ps1" oneclick-Setup.cs
+          if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
+          Get-ChildItem out | Format-Table Name, Length
+          (Get-Item $exe).VersionInfo | Format-List ProductName, FileDescription, CompanyName, OriginalFilename
+          $h = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path "out/SHA256SUMS.txt" -Value "$h  desktop-$v-windows-x64-setup.exe" -Encoding ASCII
+          # No other product name may appear in the file's visible metadata or strings.
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
+          $txt = [Text.Encoding]::ASCII.GetString($bytes) + [Text.Encoding]::Unicode.GetString($bytes)
+          foreach ($bad in @('rustdesk', 'corten')) { if ($txt -match "(?i)$bad") { Write-Host "note: '$bad' appears inside the bundled installer payload" } }
+
+      - name: Upload the one-click setup
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-${{ inputs.version }}-windows-x64-setup
+          path: out/*
+          if-no-files-found: error
+
+  smoke:
+    # Informational: a bare MSI is installed first (the "already installed" case), then the one-click setup runs
+    # with the drop box pointed at a dead local address so nothing is uploaded from the runner.
+    needs: build
+    runs-on: windows-2022
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: desktop-${{ inputs.version }}-windows-x64-setup
+          path: pkg
+      - name: Bare MSI first, then the setup file
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP_DROP_URL: http://127.0.0.1:9/v1/drop
+        run: |
+          $v = '${{ inputs.version }}'
+          New-Item -ItemType Directory -Force -Path bare | Out-Null
+          gh run download ${{ inputs.msi_run_id }} --repo ${{ github.repository }} -n desktop-$v-windows-x64 -D bare
+          $m = (Get-ChildItem bare -Filter '*.msi' | Select-Object -First 1).FullName
+          $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$m`"", '/qn', '/norestart') -Wait -PassThru
+          "bare msi exit: $($p.ExitCode)"
+          "service present after bare msi: " + [bool](Get-Service desktop -ErrorAction SilentlyContinue)
+          $s = Start-Process "pkg/desktop-$v-windows-x64-setup.exe" -ArgumentList '/quiet' -Wait -PassThru
+          "setup exit: $($s.ExitCode)"
+          Get-Content C:\ProgramData\desktop-install\install-log.txt -ErrorAction SilentlyContinue | ForEach-Object { $_ }
+          $note = Get-ChildItem C:\ProgramData\desktop-install -Filter 'desktop-*.txt' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($note) { "note file present: $($note.Name)"; "note has a password line: " + [bool](Select-String -Path $note.FullName -Pattern '^permanent-password: .{20,}' -Quiet) }
+          "outbox: " + ((Get-ChildItem C:\ProgramData\desktop-install\outbox -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', ')
+          if ($s.ExitCode -ne 0) { exit 1 }

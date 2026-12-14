@@ -106,16 +106,27 @@ jobs:
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
 
+
+      - name: Restore cached vcpkg libraries
+        id: vcpkg-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-arm64-ios.tar.gz
+          key: vcpkg-arm64-ios-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/arm64-ios.cmake') }}
+
       - name: Install build tools
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
         run: brew install nasm yasm
 
       - name: Setup vcpkg
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
         with:
           vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
           doNotCache: false
 
       - name: Build vcpkg libraries for arm64 iOS
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           if ! "$VCPKG_ROOT/vcpkg" install --triplet arm64-ios --x-install-root="$VCPKG_ROOT/installed"; then
@@ -170,6 +181,7 @@ jobs:
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
           prefix-key: desktop-ios-device
+          cache-on-failure: true
 
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -276,6 +288,13 @@ jobs:
           brew install gnu-sed
           export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
           bash .github/patches/apply_flutter_3.44_source_patches.sh
+          # Test-only dependency; added here because it does not resolve under the Flutter 3.22 bridge job.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('flutter/pubspec.yaml'); s = p.read_text()
+          assert 'integration_test:' not in s
+          p.write_text(s.replace('dev_dependencies:\n', 'dev_dependencies:\n  integration_test:\n    sdk: flutter\n', 1))
+          PY
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
@@ -287,6 +306,7 @@ jobs:
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
           prefix-key: desktop-ios-sim
+          cache-on-failure: true
 
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1

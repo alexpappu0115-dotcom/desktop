@@ -4,15 +4,19 @@ name: desktop Windows one-click setup
 # self-elevating setup file named desktop-<version>-windows-x64-setup.exe. Free GitHub-hosted runners only.
 # No password or key is embedded: each PC makes its own password when the setup file runs.
 on:
+  # push: lets this run start from the feature branch (a manual-only workflow must exist on the default branch first).
+  push:
+    branches: [feature/one-click-windows]
+    paths: ['.github/workflows/desktop-windows-oneclick.yml', 'installers/windows/**']
   workflow_dispatch:
     inputs:
       msi_run_id:
         description: "Run id of a successful 'desktop Windows x64' run whose artifact holds the MSI"
-        required: true
+        required: false
         default: "49135943693"
       version:
         description: "desktop version in the file names"
-        required: true
+        required: false
         default: "1.5.3"
 
 permissions:
@@ -31,7 +35,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           New-Item -ItemType Directory -Force -Path msi-src | Out-Null
-          gh run download ${{ inputs.msi_run_id }} --repo ${{ github.repository }} -n desktop-${{ inputs.version }}-windows-x64 -D msi-src
+          gh run download ${{ inputs.msi_run_id || '49135943693' }} --repo ${{ github.repository }} -n desktop-${{ inputs.version || '1.5.3' }}-windows-x64 -D msi-src
           $m = Get-ChildItem msi-src -Filter '*.msi' | Select-Object -First 1
           if (-not $m) { throw 'no msi in the artifact' }
           Copy-Item $m.FullName msi-src/desktop.msi
@@ -40,7 +44,7 @@ jobs:
       - name: Build the one-click setup (csc)
         shell: pwsh
         run: |
-          $v = '${{ inputs.version }}'
+          $v = '${{ inputs.version || '1.5.3' }}'
           New-Item -ItemType Directory -Force -Path out | Out-Null
           $src = Get-Content installers/windows/oneclick/Setup.cs -Raw
           $src = $src.Replace('MSIVERSION', $v).Replace('1.5.3.0', "$v.0")
@@ -63,7 +67,7 @@ jobs:
       - name: Upload the one-click setup
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: desktop-${{ inputs.version }}-windows-x64-setup
+          name: desktop-${{ inputs.version || '1.5.3' }}-windows-x64-setup
           path: out/*
           if-no-files-found: error
 
@@ -76,7 +80,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: desktop-${{ inputs.version }}-windows-x64-setup
+          name: desktop-${{ inputs.version || '1.5.3' }}-windows-x64-setup
           path: pkg
       - name: Bare MSI first, then the setup file
         shell: pwsh
@@ -84,14 +88,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DESKTOP_DROP_URL: http://127.0.0.1:9/v1/drop
         run: |
-          $v = '${{ inputs.version }}'
+          $v = '${{ inputs.version || '1.5.3' }}'
           # Never touch the production server from this test: block the desktop client's outbound traffic at the
           # firewall and point the server name at a dead address.
           New-NetFirewallRule -DisplayName 'desktop-smoke-block-out' -Direction Outbound -Action Block -Program 'C:\Program Files\desktop\desktop.exe' | Out-Null
           Add-Content -Path "$env:WINDIR\System32\drivers\etc\hosts" -Value "127.0.0.1 desktop.alexfromfl.com"
           "firewall rules: " + (Get-NetFirewallRule -DisplayName 'desktop-smoke-block-out*' | Measure-Object).Count
           New-Item -ItemType Directory -Force -Path bare | Out-Null
-          gh run download ${{ inputs.msi_run_id }} --repo ${{ github.repository }} -n desktop-$v-windows-x64 -D bare
+          gh run download ${{ inputs.msi_run_id || '49135943693' }} --repo ${{ github.repository }} -n desktop-$v-windows-x64 -D bare
           $m = (Get-ChildItem bare -Filter '*.msi' | Select-Object -First 1).FullName
           $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$m`"", '/qn', '/norestart') -Wait -PassThru
           "bare msi exit: $($p.ExitCode)"

@@ -439,6 +439,7 @@
 					"-framework",
 					"\"wakelock_plus\"",
 				);
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				PRODUCT_BUNDLE_IDENTIFIER = com.alexfromfl.desktop;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRIP_STYLE = "non-global";
@@ -636,6 +637,7 @@
 					"-framework",
 					"\"wakelock_plus\"",
 				);
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				PRODUCT_BUNDLE_IDENTIFIER = com.alexfromfl.desktop;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRIP_STYLE = "non-global";
@@ -725,6 +727,7 @@
 					"-framework",
 					"\"wakelock_plus\"",
 				);
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				PRODUCT_BUNDLE_IDENTIFIER = com.alexfromfl.desktop;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRIP_STYLE = "non-global";

@@ -36,3 +36,4 @@ article pre code{border:0;padding:0;background:none}
 .crumbs{font-size:.9rem;margin-bottom:8px}
 footer{border-top:1px solid var(--line);margin-top:56px;padding:28px 0;color:var(--mute);font-size:.88rem}
 footer a{color:var(--mute)}
+.entry-icon{float:left;width:40px;height:40px;border-radius:9px;margin:2px 12px 2px 0}

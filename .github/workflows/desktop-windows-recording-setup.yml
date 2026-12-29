@@ -1,0 +1,85 @@
+name: desktop Windows recording setup
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/session-recording-setup]
+    paths:
+      - '.github/workflows/desktop-windows-recording-setup.yml'
+      - 'installers/windows/recording-setup/**'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the built MSI
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force -Path msi-src | Out-Null
+          gh run download 52601542774 --repo ${{ github.repository }} -n desktop-1.5.3-windows-x64 -D msi-src
+          $m = Get-ChildItem msi-src -Recurse -Filter '*.msi' | Select-Object -First 1
+          if (-not $m) { throw 'no msi in the artifact' }
+          Copy-Item $m.FullName msi-src/desktop.msi
+          Get-FileHash msi-src/desktop.msi -Algorithm SHA256 | Format-List
+      - name: Build the one-click setup
+        shell: pwsh
+        env:
+          ENROLL_KEY: ${{ secrets.DESKTOP_RECORDING_ENROLL_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:ENROLL_KEY)) { throw 'enrollment key secret is missing' }
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $ps1 = Get-Content installers/windows/recording-setup/Install-Desktop-Recording.ps1 -Raw
+          $ps1 = $ps1.Replace('ENROLL_KEY_PLACEHOLDER', $env:ENROLL_KEY.Trim())
+          Set-Content -Path recording-install.ps1 -Value $ps1 -Encoding UTF8
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $exe = 'out/desktop-1.5.3-windows-x64-setup.exe'
+          & $csc /nologo /target:exe /platform:anycpu "/out:$exe" "/win32manifest:installers/windows/oneclick/setup.manifest" "/win32icon:res/icon.ico" "/resource:msi-src/desktop.msi,desktop.msi" "/resource:recording-install.ps1,Install-Desktop-Recording.ps1" installers/windows/recording-setup/Setup.cs
+          if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
+          $h = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path out/SHA256SUMS.txt -Value "$h  desktop-1.5.3-windows-x64-setup.exe" -Encoding ASCII
+          Get-Item $exe | Format-Table Name, Length
+          Write-Host "sha256 $h"
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
+          $txt = [Text.Encoding]::ASCII.GetString($bytes)
+          $meta = (Get-Item $exe).VersionInfo
+          Write-Host ("ProductName=" + $meta.ProductName)
+          Write-Host ("FileDescription=" + $meta.FileDescription)
+          if ($meta.ProductName -match '(?i)rustdesk' -or $meta.FileDescription -match '(?i)rustdesk') { throw 'RustDesk name in metadata' }
+      - name: Upload the one-click setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-1.5.3-windows-x64-setup
+          path: out/*
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    runs-on: windows-2022
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-1.5.3-windows-x64-setup
+          path: pkg
+      - name: Install quietly and check the enrollment key
+        shell: pwsh
+        env:
+          ENROLL_KEY: ${{ secrets.DESKTOP_RECORDING_ENROLL_KEY }}
+        run: |
+          $s = Start-Process 'pkg/desktop-1.5.3-windows-x64-setup.exe' -ArgumentList '/quiet' -Wait -PassThru
+          "setup exit: $($s.ExitCode)"
+          Get-Content C:\ProgramData\desktop-install\recording-setup-log.txt -ErrorAction SilentlyContinue
+          $exe = Join-Path $env:ProgramFiles 'desktop\desktop.exe'
+          "exe present: " + (Test-Path $exe)
+          $got = (& $exe --option desktop-recording-enroll-key | Out-String).Trim()
+          "enroll key matches: " + ($got -eq $env:ENROLL_KEY.Trim())
+          $log = Get-Content C:\ProgramData\desktop-install\recording-setup-log.txt -Raw -ErrorAction SilentlyContinue
+          "log says password not changed: " + ($log -match 'Unattended password was not changed')
+          if ($s.ExitCode -ne 0) { exit 1 }
+          if ($got -ne $env:ENROLL_KEY.Trim()) { exit 1 }

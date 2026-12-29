@@ -25,7 +25,7 @@ try {
   if (-not (Test-Path $exe)) { throw 'desktop.exe was not found after install' }
 
   $key = 'ENROLL_KEY_PLACEHOLDER'
-  if ([string]::IsNullOrWhiteSpace($key) -or $key -eq 'ENROLL_KEY_PLACEHOLDER') { throw 'recording enrollment key is missing from this setup file' }
+  if ([string]::IsNullOrWhiteSpace($key) -or $key.Length -lt 32) { throw 'recording enrollment key is missing from this setup file' }
 
   $svcObj = Get-Service -Name desktop -ErrorAction SilentlyContinue
   if ($svcObj -and $svcObj.Status -ne 'Running') {

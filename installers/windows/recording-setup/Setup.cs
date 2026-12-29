@@ -48,7 +48,7 @@ static class Program
             string ps1 = Path.Combine(work, "Install-Desktop-Recording.ps1");
             Extract("desktop.msi", msi);
             Extract("Install-Desktop-Recording.ps1", ps1);
-            string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell\v1.0\powershell.exe");
+            string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
             if (!File.Exists(ps)) ps = "powershell.exe";
             ProcessStartInfo psi = new ProcessStartInfo(ps,
                 "-NoProfile -ExecutionPolicy Bypass -File \"" + ps1 + "\" -MsiPath \"" + msi + "\"");

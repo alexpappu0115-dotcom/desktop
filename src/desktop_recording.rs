@@ -26,9 +26,9 @@ use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{channel, Receiver, Sender},
-        Arc, Mutex,
+        Mutex,
     },
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Clone, Debug)]
@@ -242,7 +242,7 @@ pub fn note_key() {
     note_input('k');
 }
 
-pub fn channel() -> Sender<RecordState> {
+pub fn recorder_channel() -> Sender<RecordState> {
     let mut tx = TX.lock().unwrap();
     if let Some(t) = tx.as_ref() {
         return t.clone();

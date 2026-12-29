@@ -1189,9 +1189,7 @@ fn get_recorder(
     // session that becomes flagged is captured from its start. If the session is
     // not flagged and local auto-record is off, the file is deleted when it ends.
     let recorder = if record_incoming || !camera {
-        use crate::hbbs_http::record_upload;
-
-        let tx = Some(crate::desktop_recording::channel());
+        let tx = Some(crate::desktop_recording::recorder_channel());
         Recorder::new(RecorderContext {
             server: true,
             id: Config::get_id(),

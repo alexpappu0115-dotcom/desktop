@@ -251,6 +251,10 @@ pub fn channel() -> Sender<RecordState> {
     *tx = Some(t.clone());
     if !UPLOADER_STARTED.swap(true, Ordering::SeqCst) {
         std::thread::spawn(move || upload_loop(rx));
+        // Resume uploads left in the retry folder by an earlier run.
+        if state_dir().join("pending").exists() {
+            start_retry_thread();
+        }
     }
     t
 }
@@ -453,3 +457,4 @@ fn start_retry_thread() {
             }
         }
     });
+}

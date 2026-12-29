@@ -1237,6 +1237,7 @@ impl Connection {
             raii::AuthedConnID::check_remove_session(conn.inner.id(), conn.session_key());
         }
 
+        crate::desktop_recording::on_connection_closed(conn.inner.id());
         conn.post_conn_audit(json!({
             "action": "close",
         }));
@@ -1264,6 +1265,7 @@ impl Connection {
             match receiver.recv_timeout(std::time::Duration::from_millis(500)) {
                 Ok(v) => match v {
                     MessageInput::Mouse(mouse_input) => {
+                        crate::desktop_recording::note_mouse();
                         handle_mouse(
                             &mouse_input.msg,
                             mouse_input.conn_id,
@@ -1274,6 +1276,7 @@ impl Connection {
                         );
                     }
                     MessageInput::Key((mut msg, press)) => {
+                        crate::desktop_recording::note_key();
                         // Set the press state to false, use `down` only in `handle_key()`.
                         msg.press = false;
                         if press {
@@ -2186,6 +2189,7 @@ impl Connection {
                 }
             }
             self.on_remote_authorized();
+            crate::desktop_recording::on_remote_authorized(self.inner.id(), self.lr.my_id.clone(), self.lr.my_name.clone());
         }
         if !self.enroll_trusted_device(&mut res).await {
             return false;

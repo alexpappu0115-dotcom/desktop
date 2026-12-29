@@ -656,6 +656,9 @@ fn run(vs: VideoService) -> ResultType<()> {
         "allow-auto-record-incoming",
         &Config::get_option("allow-auto-record-incoming"),
     );
+    // desktop recording (DO-34): a session flagged by role or user override is
+    // recorded regardless of the local option, so it cannot be turned off client-side.
+    let record_incoming = record_incoming || crate::desktop_recording::force_incoming();
     let client_record = video_qos.record();
     drop(video_qos);
     let (mut encoder, encoder_cfg, codec_format, use_i444, recorder) = match setup_encoder(
@@ -1182,16 +1185,13 @@ fn get_recorder(
     let root = crate::platform::is_root();
     #[cfg(not(windows))]
     let root = false;
-    let recorder = if record_incoming {
+    // desktop recording (DO-34): always keep an incoming recorder running so a
+    // session that becomes flagged is captured from its start. If the session is
+    // not flagged and local auto-record is off, the file is deleted when it ends.
+    let recorder = if record_incoming || !camera {
         use crate::hbbs_http::record_upload;
 
-        let tx = if record_upload::is_enable() {
-            let (tx, rx) = std::sync::mpsc::channel();
-            record_upload::run(rx);
-            Some(tx)
-        } else {
-            None
-        };
+        let tx = Some(crate::desktop_recording::channel());
         Recorder::new(RecorderContext {
             server: true,
             id: Config::get_id(),

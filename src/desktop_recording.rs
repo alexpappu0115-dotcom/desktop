@@ -124,9 +124,11 @@ fn enroll() -> Option<String> {
         return None;
     }
     let id = Config::get_id();
-    let resp = client()?
-        .post(format!("{}/api/recording/enroll", base_url()))
-        .json(&json!({"device_id": id, "enroll_key": key.trim()}))
+    let body = json!({"device_id": id, "enroll_key": key.trim()}).to_string().into_bytes();
+    let path = "/api/recording/enroll";
+    let resp = signed(client()?.post(format!("{}{}", base_url(), path)), path, "", &body, key.trim().as_bytes())
+        .header("Content-Type", "application/json")
+        .body(body)
         .send()
         .ok()?;
     let v: serde_json::Value = resp.json().ok()?;
@@ -136,19 +138,36 @@ fn enroll() -> Option<String> {
     Some(s)
 }
 
-fn signed(req: reqwest::blocking::RequestBuilder, path: &str, secret: &str) -> reqwest::blocking::RequestBuilder {
+fn sha256_hex(data: &[u8]) -> String {
+    hex::encode(Sha256::digest(data))
+}
+
+fn nonce_hex() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
+/// Sign method, path, query, device, timestamp, nonce and body hash.
+/// Enroll is signed with the fleet enrollment key; later calls use the device secret.
+fn signed(req: reqwest::blocking::RequestBuilder, path: &str, query: &str, body: &[u8], secret: &[u8]) -> reqwest::blocking::RequestBuilder {
     let id = Config::get_id();
     let ts = (now_ms() / 1000).to_string();
-    let sig = hmac_sha256_hex(secret.as_bytes(), format!("{}|{}|{}", id, ts, path).as_bytes());
-    req.header("X-Rec-Device", id).header("X-Rec-Ts", ts).header("X-Rec-Auth", sig)
+    let nonce = nonce_hex();
+    let msg = format!("v1\nPOST\n{}\n{}\n{}\n{}\n{}\n{}", path, query, id, ts, nonce, sha256_hex(body));
+    let sig = hmac_sha256_hex(secret, msg.as_bytes());
+    req.header("X-Rec-Device", id)
+        .header("X-Rec-Ts", ts)
+        .header("X-Rec-Nonce", nonce)
+        .header("X-Rec-Auth", sig)
 }
 
 /// Ask the service whether any connected controlling computer belongs to a flagged user.
 fn fetch_policy(peers: &[String]) -> Option<bool> {
     let secret = enroll()?;
     let path = "/api/recording/policy";
-    let resp = signed(client()?.post(format!("{}{}", base_url(), path)), path, &secret)
-        .json(&json!({"peers": peers}))
+    let body = json!({"peers": peers}).to_string().into_bytes();
+    let resp = signed(client()?.post(format!("{}{}", base_url(), path)), path, "", &body, secret.as_bytes())
+        .header("Content-Type", "application/json")
+        .body(body)
         .send()
         .ok()?;
     let v: serde_json::Value = resp.json().ok()?;
@@ -262,8 +281,9 @@ pub fn recorder_channel() -> Sender<RecordState> {
 fn post(secret: &str, query: &[(&str, &str)], body: Vec<u8>) -> Result<serde_json::Value, String> {
     let path = "/api/recording/upload";
     let c = client().ok_or("client")?;
-    let resp = signed(c.post(format!("{}{}", base_url(), path)), path, secret)
-        .query(query)
+    let qs = query.iter().map(|(k, v)| format!("{}={}", k, v)).collect::<Vec<_>>().join("&");
+    let url = if qs.is_empty() { format!("{}{}", base_url(), path) } else { format!("{}{}?{}", base_url(), path, qs) };
+    let resp = signed(c.post(url), path, &qs, &body, secret.as_bytes())
         .body(body)
         .send()
         .map_err(|e| e.to_string())?;

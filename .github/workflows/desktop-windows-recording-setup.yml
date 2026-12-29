@@ -1,5 +1,9 @@
 name: desktop Windows recording setup
 
+# CI builds and uploads a keyless setup.exe only.
+# The recording enrollment key is embedded later, outside GitHub, with
+# installers/windows/recording-setup/embed-enroll-key.py.
+
 on:
   workflow_dispatch:
   push:
@@ -28,31 +32,30 @@ jobs:
           if (-not $m) { throw 'no msi in the artifact' }
           Copy-Item $m.FullName msi-src/desktop.msi
           Get-FileHash msi-src/desktop.msi -Algorithm SHA256 | Format-List
-      - name: Build the one-click setup
+      - name: Build the keyless one-click setup
         shell: pwsh
-        env:
-          ENROLL_KEY: ${{ secrets.DESKTOP_RECORDING_ENROLL_KEY }}
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:ENROLL_KEY)) { throw 'enrollment key secret is missing' }
           New-Item -ItemType Directory -Force -Path out | Out-Null
+          $marker = 'DESKTOP_ENROLL_KEY_' + ('_' * 29)
           $ps1 = Get-Content installers/windows/recording-setup/Install-Desktop-Recording.ps1 -Raw
-          $ps1 = $ps1.Replace('ENROLL_KEY_PLACEHOLDER', $env:ENROLL_KEY.Trim())
-          Set-Content -Path recording-install.ps1 -Value $ps1 -Encoding UTF8
+          if (($ps1.Split(@($marker), [StringSplitOptions]::None).Count - 1) -ne 1) { throw 'expected one key placeholder in install script' }
+          Copy-Item installers/windows/recording-setup/Install-Desktop-Recording.ps1 recording-install.ps1
           $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $exe = 'out/desktop-1.5.3-windows-x64-setup.exe'
           & $csc /nologo /target:exe /platform:anycpu "/out:$exe" "/win32manifest:installers\windows\oneclick\setup.manifest" "/win32icon:res/icon.ico" "/resource:msi-src/desktop.msi,desktop.msi" "/resource:recording-install.ps1,Install-Desktop-Recording.ps1" installers\windows\recording-setup\Setup.cs
           if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
+          $txt = [Text.Encoding]::GetEncoding(28591).GetString($bytes)
+          if (($txt.Split(@($marker), [StringSplitOptions]::None).Count - 1) -ne 1) { throw 'expected one key placeholder in setup.exe' }
           $h = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           Set-Content -Path out/SHA256SUMS.txt -Value "$h  desktop-1.5.3-windows-x64-setup.exe" -Encoding ASCII
           Get-Item $exe | Format-Table Name, Length
           Write-Host "sha256 $h"
-          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
-          $txt = [Text.Encoding]::ASCII.GetString($bytes)
           $meta = (Get-Item $exe).VersionInfo
           Write-Host ("ProductName=" + $meta.ProductName)
           Write-Host ("FileDescription=" + $meta.FileDescription)
-          if ($meta.ProductName -match '(?i)rustdesk' -or $meta.FileDescription -match '(?i)rustdesk') { throw 'RustDesk name in metadata' }
-      - name: Upload the one-click setup
+          if ($meta.ProductName -match '(?i)rustdesk' -or $meta.FileDescription -match '(?i)rustdesk') { throw 'unexpected product name in metadata' }
+      - name: Upload the keyless one-click setup
         uses: actions/upload-artifact@v4
         with:
           name: desktop-1.5.3-windows-x64-setup
@@ -63,23 +66,36 @@ jobs:
     needs: build
     runs-on: windows-2022
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: desktop-1.5.3-windows-x64-setup
           path: pkg
-      - name: Install quietly and check the enrollment key
+      - name: Install with a synthetic enrollment key and check it
         shell: pwsh
-        env:
-          ENROLL_KEY: ${{ secrets.DESKTOP_RECORDING_ENROLL_KEY }}
         run: |
-          $s = Start-Process 'pkg/desktop-1.5.3-windows-x64-setup.exe' -ArgumentList '/quiet' -Wait -PassThru
-          "setup exit: $($s.ExitCode)"
-          Get-Content C:\ProgramData\desktop-install\recording-setup-log.txt -ErrorAction SilentlyContinue
-          $exe = Join-Path $env:ProgramFiles 'desktop\desktop.exe'
-          "exe present: " + (Test-Path $exe)
-          $got = (& $exe --option desktop-recording-enroll-key | Out-String).Trim()
-          "enroll key matches: " + ($got -eq $env:ENROLL_KEY.Trim())
-          $log = Get-Content C:\ProgramData\desktop-install\recording-setup-log.txt -Raw -ErrorAction SilentlyContinue
-          "log says password not changed: " + ($log -match 'Unattended password was not changed')
-          if ($s.ExitCode -ne 0) { exit 1 }
-          if ($got -ne $env:ENROLL_KEY.Trim()) { exit 1 }
+          # Disposable test value only. The real enrollment key is never used in CI.
+          $bytes = New-Object byte[] 24
+          [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+          $testKey = -join ($bytes | ForEach-Object { $_.ToString('x2') })
+          $tmp = Join-Path $env:RUNNER_TEMP 'desktop-smoke'
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          [IO.File]::WriteAllText((Join-Path $tmp 'test-key'), $testKey)
+          $setup = Join-Path $tmp 'desktop-1.5.3-windows-x64-setup.exe'
+          python installers/windows/recording-setup/embed-enroll-key.py pkg/desktop-1.5.3-windows-x64-setup.exe (Join-Path $tmp 'test-key') $setup
+          if ($LASTEXITCODE -ne 0) { throw 'embedding test key failed' }
+          try {
+            $s = Start-Process $setup -ArgumentList '/quiet' -Wait -PassThru
+            "setup exit: $($s.ExitCode)"
+            Get-Content C:\ProgramData\desktop-install\recording-setup-log.txt -ErrorAction SilentlyContinue
+            $exe = Join-Path (Join-Path $env:ProgramFiles 'desktop') 'desktop.exe'
+            "exe present: " + (Test-Path $exe)
+            $got = (& $exe --option desktop-recording-enroll-key | Out-String).Trim()
+            "enroll key matches: " + ($got -eq $testKey)
+            $log = Get-Content C:\ProgramData\desktop-install\recording-setup-log.txt -Raw -ErrorAction SilentlyContinue
+            "log says password not changed: " + ($log -match 'Unattended password was not changed')
+            if ($s.ExitCode -ne 0) { exit 1 }
+            if ($got -ne $testKey) { exit 1 }
+          } finally {
+            Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+          }

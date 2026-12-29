@@ -8,6 +8,9 @@ function Write-Log([string]$m) {
   Add-Content -Path $log -Value $line -Encoding UTF8
 }
 try {
+  $key = 'DESKTOP_ENROLL_KEY______________________________'
+  if ($key -cnotmatch '^[0-9a-f]{48}$') { throw 'recording enrollment key is missing from this setup file' }
+
   if (-not (Test-Path $MsiPath)) { throw 'installer package missing' }
   $msiLog = Join-Path $logDir 'recording-msi-install.log'
   Write-Log 'Installing desktop MSI.'
@@ -23,9 +26,6 @@ try {
     }
   }
   if (-not (Test-Path $exe)) { throw 'desktop.exe was not found after install' }
-
-  $key = 'ENROLL_KEY_PLACEHOLDER'
-  if ([string]::IsNullOrWhiteSpace($key) -or $key.Length -lt 32) { throw 'recording enrollment key is missing from this setup file' }
 
   $svcObj = Get-Service -Name desktop -ErrorAction SilentlyContinue
   if ($svcObj -and $svcObj.Status -ne 'Running') {

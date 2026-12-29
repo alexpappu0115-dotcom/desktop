@@ -40,7 +40,7 @@ jobs:
           Set-Content -Path recording-install.ps1 -Value $ps1 -Encoding UTF8
           $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $exe = 'out/desktop-1.5.3-windows-x64-setup.exe'
-          & $csc /nologo /target:exe /platform:anycpu "/out:$exe" "/win32manifest:installers/windows/oneclick/setup.manifest" "/win32icon:res/icon.ico" "/resource:msi-src/desktop.msi,desktop.msi" "/resource:recording-install.ps1,Install-Desktop-Recording.ps1" installers/windows/recording-setup/Setup.cs
+          & $csc /nologo /target:exe /platform:anycpu "/out:$exe" "/win32manifest:installers\windows\oneclick\setup.manifest" "/win32icon:res/icon.ico" "/resource:msi-src/desktop.msi,desktop.msi" "/resource:recording-install.ps1,Install-Desktop-Recording.ps1" installers\windows\recording-setup\Setup.cs
           if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
           $h = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           Set-Content -Path out/SHA256SUMS.txt -Value "$h  desktop-1.5.3-windows-x64-setup.exe" -Encoding ASCII
